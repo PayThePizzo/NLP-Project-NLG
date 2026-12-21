@@ -209,7 +209,6 @@ __marimo__/
 # Custom directories
 runs*
 logs/
-*data/
 poetry.lock
 settings.json
 
