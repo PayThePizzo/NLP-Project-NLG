@@ -7,8 +7,10 @@ from pathlib import Path
 import tempfile
 from types import SimpleNamespace
 import unittest
-from run import score_document, decoding_options, save_json, file_hash
-from evaluate import repetition, diversity, evaluate
+from run import score_document, decoding_options
+from io_utils import  save_json, file_hash
+from metrics import repetition, diversity
+from evaluate import evaluate
 
 ROOT = Path(__file__).resolve().parent
 

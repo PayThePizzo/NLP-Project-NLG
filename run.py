@@ -1,129 +1,15 @@
 """Run original-text perplexity and three text-generation baselines."""
 
 import argparse
-import csv
 import gc
-import hashlib
 import json
 import math
 import platform
 from pathlib import Path
 import time
+from io_utils import file_hash, read_jsonl, save_json, write_csv
 
 ROOT = Path(__file__).resolve().parent
-
-
-def read_jsonl(path):
-    """Read JSON records from a non-empty JSON Lines file.
-
-    Blank lines are ignored. The resulting records are checked for unique
-    ``"id"`` values before being returned.
-
-    Args:
-        path (str | pathlib.Path): JSON Lines file to read.
-
-    Returns:
-        list[dict[str, Any]]: Decoded records in file order.
-
-    Warns:
-        Every record must have a unique, hashable ``"id"`` field.
-
-    Raises:
-        ValueError: If the file contains no records or duplicate IDs.
-        json.JSONDecodeError: If a non-blank line is not valid JSON.
-        KeyError: If a record does not contain ``"id"``.
-        TypeError: If a decoded record is not a mapping, its ID is not
-            hashable, or ``path`` is not a supported path value.
-        OSError: If the file cannot be read.
-    """
-    rows = [
-        json.loads(s)
-        for s in Path(path).read_text(encoding="utf-8").splitlines()
-        if s.strip()
-    ]
-    if not rows or len({r["id"] for r in rows}) != len(rows):
-        raise ValueError("Expected nonempty data with unique IDs")
-    return rows
-
-
-def save_json(path, value):
-    """Serialize a value as indented UTF-8 JSON and write it to a file.
-
-    Serialization preserves non-ASCII characters, rejects NaN and infinity,
-    and appends a newline to the JSON document.
-
-    Args:
-        path (str | pathlib.Path): Destination file. Parent directories are
-            not created automatically.
-        value (Any): JSON-serializable value to write.
-
-    Returns:
-        None: The file is written in place.
-
-    Warns:
-        An existing destination file is overwritten.
-
-    Raises:
-        TypeError: If ``path`` is not a supported path value or ``value``
-            contains a value that the JSON encoder cannot serialize.
-        ValueError: If ``value`` contains NaN or infinity.
-        OSError: If the destination cannot be written.
-    """
-    Path(path).write_text(
-        json.dumps(value, indent=2, ensure_ascii=False, allow_nan=False) + "\n",
-        encoding="utf-8",
-    )
-
-
-def write_csv(path, rows):
-    """Write mapping rows to a UTF-8 CSV file.
-
-    The keys in the first mapping define the CSV header and the field order.
-    The file is opened with ``newline=""`` for correct CSV newline handling.
-
-    Args:
-        path (str | pathlib.Path): Destination file. Parent directories are
-            not created automatically.
-        rows (list[dict[str, Any]]): Non-empty mappings to write. Each row
-            should use the same fields as the first row.
-
-    Returns:
-        None: The CSV file is written in place.
-
-    Warns:
-        An existing destination file is overwritten. Rows with keys not
-        present in the first row cause ``csv.DictWriter`` to raise
-        ``ValueError``.
-
-    Raises:
-        IndexError: If ``rows`` is empty.
-        TypeError: If ``path`` or ``rows`` has an incompatible type.
-        ValueError: If a row contains fields not present in the first row.
-        OSError: If the destination cannot be written.
-    """
-    with Path(path).open("w", encoding="utf-8", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=list(rows[0]))
-        writer.writeheader()
-        writer.writerows(rows)
-
-
-def file_hash(path):
-    """Calculate the SHA-256 digest of a file's raw bytes.
-
-    Args:
-        path (str | pathlib.Path): File to hash.
-
-    Returns:
-        str: The lowercase, 64-character hexadecimal SHA-256 digest.
-
-    Warns:
-        The file contents are read into memory before hashing.
-
-    Raises:
-        TypeError: If ``path`` is not a supported path value.
-        OSError: If the file cannot be read.
-    """
-    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
 def score_document(model, ids, device, context=1024, stride=512):
@@ -349,29 +235,37 @@ def main():
         help="Two examples, short outputs: execution check only",
     )
     a = p.parse_args()
+
     cfg = json.loads((ROOT / a.config).read_text())
     out = ROOT / (a.output or ("results/quick" if a.quick else "results/full"))
+
     if out.exists():
         p.error("Result directory already exists; choose a new --output")
+
     import torch
     import transformers
     from transformers import GenerationConfig, set_seed
 
     torch.set_num_threads(2)
     device = a.device
+
     if device == "auto":
         device = (
             "cuda"
             if torch.cuda.is_available()
             else ("mps" if torch.backends.mps.is_available() else "cpu")
         )
+
     documents = read_jsonl(ROOT / "data/lm_test.jsonl")
     prompts = read_jsonl(ROOT / "data/creative_test.jsonl")
+
     if a.quick:
         # A small slice and short generation budget verify the pipeline only.
         documents, prompts = documents[:2], prompts[:2]
+    
     budget, warmups = (16, 1) if a.quick else (cfg["max_new_tokens"], cfg["warmups"])
     out.mkdir(parents=True)
+
     # Keep settings marked "running" until all scoring and generation steps finish.
     settings = {
         "status": "running",
