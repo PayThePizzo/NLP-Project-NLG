@@ -6,10 +6,14 @@ import hashlib
 import json
 from typing import Callable
 from pathlib import Path
+from logger import get_logger
 
 ROOT = Path(__file__).resolve().parent
 
-# TODO: Substitute Path() with os.path
+logger = get_logger("pipeline.io_utils")
+
+# TODO: Add input and output types
+# TODO: Add more logging
 
 def create_folder_if_not_exists(
     folder_path: str, name: str, warning_message: str = None
@@ -66,7 +70,7 @@ def create_file_if_not_exists(
     warning_message: str = None,
     creation_func: Callable[[], None] = None,
     *args,
-    **kwargs,
+    **kwargs
 ) -> None:
     """Create a file at ``file_path`` if it does not already exist.
 
@@ -131,7 +135,7 @@ def read_jsonl(path):
     ``"id"`` values before being returned.
 
     Args:
-        path (str | pathlib.Path): JSON Lines file to read.
+        path (str | os.PathLike): JSON Lines file to read.
 
     Returns:
         list[dict[str, Any]]: Decoded records in file order.
@@ -147,13 +151,23 @@ def read_jsonl(path):
             hashable, or ``path`` is not a supported path value.
         OSError: If the file cannot be read.
     """
-    rows = [
-        json.loads(s)
-        for s in Path(path).read_text(encoding="utf-8").splitlines()
-        if s.strip()
-    ]
+    file_path = os.fspath(path)
+    rows = []
+
+    try:
+        with open(file_path, "r", encoding="utf-8") as file:
+            for line in file:
+                if line.strip():
+                    rows.append(json.loads(line))
+
+    except (OSError, json.JSONDecodeError) as error:
+        # Add structured logging here if file-level diagnostics are needed.
+        logger.error("Failed to read JSONL file %s: %s", os.path.basename(file_path), error)
+        raise
+
     if not rows or len({r["id"] for r in rows}) != len(rows):
         raise ValueError("Expected nonempty data with unique IDs")
+
     return rows
 
 
@@ -164,7 +178,7 @@ def save_json(path, value):
     and appends a newline to the JSON document.
 
     Args:
-        path (str | pathlib.Path): Destination file. Parent directories are
+        path (str | os.PathLike): Destination file. Parent directories are
             not created automatically.
         value (Any): JSON-serializable value to write.
 
@@ -180,10 +194,19 @@ def save_json(path, value):
         ValueError: If ``value`` contains NaN or infinity.
         OSError: If the destination cannot be written.
     """
-    Path(path).write_text(
-        json.dumps(value, indent=2, ensure_ascii=False, allow_nan=False) + "\n",
-        encoding="utf-8",
-    )
+    file_path = os.fspath(path)
+    json_text = json.dumps(value, indent=2, ensure_ascii=False, allow_nan=False) + "\n"
+
+    try:
+        with open(file_path, "w", encoding="utf-8") as file:
+            file.write(json_text)
+
+    except OSError as error:
+        # Add structured logging here if file-level diagnostics are needed.
+        logger.error("Failed to write JSON file %s: %s", os.path.basename(file_path), error)
+        raise
+
+    pass
 
 
 def write_csv(path, rows):
@@ -193,7 +216,7 @@ def write_csv(path, rows):
     The file is opened with ``newline=""`` for correct CSV newline handling.
 
     Args:
-        path (str | pathlib.Path): Destination file. Parent directories are
+        path (str | os.PathLike): Destination file. Parent directories are
             not created automatically.
         rows (list[dict[str, Any]]): Non-empty mappings to write. Each row
             should use the same fields as the first row.
@@ -212,26 +235,48 @@ def write_csv(path, rows):
         ValueError: If a row contains fields not present in the first row.
         OSError: If the destination cannot be written.
     """
-    with Path(path).open("w", encoding="utf-8", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=list(rows[0]))
-        writer.writeheader()
-        writer.writerows(rows)
+    file_path = os.fspath(path)
+
+    try:
+        with open(file_path, "w", encoding="utf-8", newline="") as file:
+            writer = csv.DictWriter(file, fieldnames=list(rows[0]))
+            writer.writeheader()
+            writer.writerows(rows)
+
+    except OSError as error:
+        # Add structured logging here if file-level diagnostics are needed.
+        logger.error("❌ Failed to write CSV file %s: %s", os.path.basename(file_path), error)
+        raise
 
 
 def file_hash(path):
     """Calculate the SHA-256 digest of a file's raw bytes.
 
     Args:
-        path (str | pathlib.Path): File to hash.
+        path: File to hash.
 
     Returns:
-        str: The lowercase, 64-character hexadecimal SHA-256 digest.
+        Lowercase, 64-character hexadecimal SHA-256 digest.
 
-    Warns:
+    Notes:
         The file contents are read into memory before hashing.
 
     Raises:
         TypeError: If ``path`` is not a supported path value.
         OSError: If the file cannot be read.
     """
-    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    file_path = os.fspath(path)
+
+    try:
+        with open(file_path, "rb") as file:
+            file_contents = file.read()
+    except OSError as error:
+        # Keep filename context available for future structured logging.
+        logger.error(
+            "Failed to read file for hashing %s: %s",
+            os.path.basename(file_path),
+            error,
+        )
+        raise
+
+    return hashlib.sha256(file_contents).hexdigest()
