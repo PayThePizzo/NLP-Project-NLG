@@ -58,10 +58,13 @@ def evaluate(folder):
         OSError: If an input or output file cannot be read or written.
         TypeError: If ``folder`` cannot be converted to a path.
     """
+    # Convert the input folder to a Path object for consistent path handling.
     folder = Path(folder)
 
-    # Only completed runs are eligible for evaluation.
+    # Load the settings file to check for completion and retrieve prompt IDs.
     settings = json.loads((folder / "settings.json").read_text())
+
+    # Check that the run is marked as complete in the settings file.
     if settings["status"] != "complete":
         raise ValueError("Run is incomplete")
 
@@ -69,10 +72,14 @@ def evaluate(folder):
     runs_by_method = {}
     expected_prompts = None
 
+    # For each generation file matching the pattern *_seed*.jsonl, read the records and validate their consistency.
     for path in sorted(folder.glob("*_seed*.jsonl")):
+        # Read the JSON Lines file
         rows = read_jsonl(path)
+        # Extract the prompt IDs
         prompts = {row["id"]: row["prompt"] for row in rows}
 
+        # Check that the prompt IDs match those specified in the settings file.
         if sorted(prompts) != sorted(settings["prompt_ids"]):
             raise ValueError("Missing or extra prompt IDs")
 
@@ -80,13 +87,16 @@ def evaluate(folder):
         if expected_prompts is not None and prompts != expected_prompts:
             raise ValueError("Methods must receive identical prompts")
 
+        # Get the expected prompts from the first file for comparison with subsequent files.
         expected_prompts = prompts
         method = rows[0]["method"]
         seed = rows[0]["seed"]
 
+        # Check that all records in the file have the same method and seed.
         if any(row["method"] != method or row["seed"] != seed for row in rows):
             raise ValueError("Use one file per method and seed")
 
+        # Group the runs by method and seed, ensuring that each method has unique seeds and that no duplicates exist.
         runs = runs_by_method.setdefault(method, [])
 
         # A method may have several seeds, but each seed must identify one run.
@@ -95,6 +105,7 @@ def evaluate(folder):
 
         runs.append(rows)
 
+    # If no generated outputs were found in the results directory, raise an error.
     if not runs_by_method:
         raise ValueError("No generated outputs found")
 
@@ -102,6 +113,7 @@ def evaluate(folder):
     rating_path = folder / "human_ratings.csv"
     key_path = folder / "private_key.json"
 
+    # If neither the rating sheet nor the private key exists, create a new blinded rating sheet and its corresponding private key.
     if not rating_path.exists() and not key_path.exists():
         # Use a fixed sample and the lowest seed so the rating set is reproducible.
         sampled_prompt_ids = random.Random(42).sample(
