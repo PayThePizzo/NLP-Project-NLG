@@ -7,7 +7,8 @@ from pathlib import Path
 import tempfile
 from types import SimpleNamespace
 import unittest
-from run import score_document, decoding_options
+from run import score_document
+from decoders import decoding_options
 from io_utils import  save_json, file_hash
 from metrics import repetition, diversity
 from evaluate import evaluate

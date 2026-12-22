@@ -1,9 +1,9 @@
 """Metrics for measuring repetition and diversity in text."""
 
-
 import itertools
 import re
 import statistics as st
+
 
 def words(text):
     """Split text into lowercase word tokens.

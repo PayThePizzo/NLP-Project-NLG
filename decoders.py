@@ -1,0 +1,41 @@
+"""Decoding methods for text generation."""
+
+def decoding_options(method):
+    """Return generation parameters for one supported decoding method.
+
+    Args:
+        method (str): Decoding method: ``"greedy"``, ``"beam"``, or
+            ``"nucleus"``.
+
+    Returns:
+        dict[str, bool | int | float]: Parameters suitable for constructing a
+        Transformers ``GenerationConfig``. Greedy uses deterministic
+        single-beam decoding; beam uses three beams; nucleus samples with
+        ``top_p=0.9`` and ``top_k=0``.
+
+    Warns:
+        The returned dictionary is a new mutable object; changing it does not
+        change the defaults returned by later calls.
+
+    Raises:
+        ValueError: If ``method`` is not one of the supported names.
+    """
+    if method == "greedy":
+        return {"do_sample": False, "num_beams": 1}
+    if method == "beam":
+        return {
+            "do_sample": False,
+            "num_beams": 3,
+            "early_stopping": True,
+            "length_penalty": 1.0,
+        }
+    if method == "nucleus":
+        return {
+            "do_sample": True,
+            "num_beams": 1,
+            "temperature": 1.0,
+            "top_p": 0.9,
+            "top_k": 0,
+        }
+    raise ValueError("Unknown decoding method")
+
