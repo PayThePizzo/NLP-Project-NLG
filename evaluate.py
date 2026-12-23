@@ -132,14 +132,19 @@ def evaluate(folder):
         random.Random(42).shuffle(rating_items)
         private_key, rating_rows = {}, []
 
+        # For each item in the shuffled list
         for i, (method, row) in enumerate(rating_items):
+            # Create a unique item ID with zero-padded numbering.
             item = f"R{i:03d}"
-            # Keep the method mapping separate from the sheet shown to raters.
+
+            # Store the method mapping separate from the sheet shown to raters.
             private_key[item] = {
                 "method": method,
                 "prompt_id": row["id"],
                 "response": row["continuation"],
             }
+
+            # Prepare the rating row with empty fields for human ratings.
             rating_rows.append(
                 {
                     "item": item,
@@ -157,16 +162,24 @@ def evaluate(folder):
     if not rating_path.exists() or not key_path.exists():
         raise ValueError("Both rating sheet and private key must be present")
 
+    # Load the private key to validate existing ratings against the current outputs.
     private_key = json.loads(key_path.read_text())
     # Compare against the same primary run used when the rating sheet was created.
     current_outputs = {}
+
+    # For each method
     for method, runs in runs_by_method.items():
+        # Find the primary run with the lowest seed for consistency in validation.
         primary_run = min(runs, key=lambda run: run[0]["seed"])
+        # Store the current outputs for each method, mapping prompt IDs to their corresponding continuations.
         current_outputs[method] = {
             row["id"]: row["continuation"] for row in primary_run
         }
 
+    # Calculate the expected number of ratings based on the number of methods and the number of sampled prompts (up to 30).
     expected_rating_count = len(runs_by_method) * min(30, len(expected_prompts))
+
+    # Validate that the number of items in the private key matches the expected count based on the number of methods and sampled prompts.
     if len(private_key) != expected_rating_count:
         raise ValueError(
             "Methods or outputs changed; use a fresh results directory for new ratings"
@@ -174,9 +187,13 @@ def evaluate(folder):
 
     # Reject stale keys if a method's primary-seed response has changed.
     for info in private_key.values():
+        # Get the current outputs for the method specified in the private key.
         method_outputs = current_outputs.get(info["method"], {})
         current_response = method_outputs.get(info["prompt_id"])
+
+        # If the current response does not match the stored response in the private key
         if current_response != info["response"]:
+            # Raise an error indicating that methods or outputs have changed and a fresh results directory is needed for new ratings.
             raise ValueError(
                 "Methods or outputs changed; use a fresh results directory for new ratings"
             )
@@ -185,6 +202,7 @@ def evaluate(folder):
     with rating_path.open(encoding="utf-8", newline="") as f:
         rating_rows = list(csv.DictReader(f))
 
+    # Validate that the number of rating rows matches the number of items in the private key and that all item IDs are present without duplicates.
     if len(rating_rows) != len(private_key) or {
         row["item"] for row in rating_rows
     } != set(private_key):
@@ -193,6 +211,7 @@ def evaluate(folder):
     human_scores = {}
 
     # Blank cells are unrated; only entered integer scores contribute to means.
+    # Validate that the response text in the rating sheet matches the stored response in the private key and that any entered ratings are integers from 1 to 5.
     for row in rating_rows:
         info = private_key[row["item"]]
 
