@@ -315,13 +315,12 @@ def main():
     for spec in cfg["language_models"]:
         # Load the tokenizer and model for the specified language model
         tokenizer, model = load(spec, device, ROOT / ".cache")
-        
+
         # Ensure that the model's context window is at least 1024 tokens. 
         if model.config.max_position_embeddings < 1024:
             # If the model's maximum position embeddings are less than 1024, a ValueError is raised.
             raise ValueError("This protocol requires a context window of at least 1024")
 
-        # 
         nll, tokens = 0.0, 0
         
         # For each document in the loaded documents
@@ -367,141 +366,181 @@ def main():
     # =============================================================================
     # EVALUATION 2: enerate stories from the SAME prompts under each decoder.
     # =============================================================================
-    # Load the generator model and tokenizer once for all decoding methods.
-    tokenizer, model = load(cfg["generator"], device, ROOT / ".cache")
-    
-    # Ensure that the generator model's context window is at least 1024 tokens.
-    if cfg["generator"].get("chat", True) and not tokenizer.chat_template:
-        raise ValueError(
-            "Set generator.chat=false for a base LM without a chat template"
-        )
+    # Validate that the configuration contains a non-empty list of generators.
+    if not cfg.get("generators"):
+        raise ValueError("config['generators'] must be a non-empty list")
 
-    @torch.inference_mode()
-    def generate(row, generation):
-        """Generate one continuation and measure its elapsed inference time.
+    # Validate that each generator specification contains a unique name and does not include path separators.
+    gen_names = [spec["name"] for spec in cfg["generators"]]
 
-        The prompt is optionally formatted with the tokenizer's chat
-        template, tokenized without added special tokens, and passed to the
-        model. The generated token IDs are decoded with special tokens
-        removed.
+    # Check for uniqueness of generator names by comparing the length of the list of names to the length of the set of names (which removes duplicates). If they are not equal, a ValueError is raised.
+    if len(gen_names) != len(set(gen_names)):
+        raise ValueError("Generator names in config['generators'] must be unique")
 
-        Args:
-            row (dict[str, Any]): Prompt record containing ``"id"`` and
-                ``"prompt"``.
-            generation (transformers.GenerationConfig): Generation settings
-                passed to the model.
+    # Check for path separators in generator names. If any name contains a forward slash or backslash, a ValueError is raised.
+    if any("/" in name or "\\" in name for name in gen_names):
+        raise ValueError("Generator names must not contain path separators")
 
-        Returns:
-            dict[str, Any]: Record containing ``id``, ``prompt``,
-            ``continuation``, elapsed ``seconds``, generated ``tokens``, and
-            boolean ``hit_limit`` indicating whether generation reached the
-            token budget without ending in EOS.
+    # For each generator specification in the configuration
+    for spec in cfg["generators"]:
+        # Validate that the generator specification contains a "name" key. 
+        # If not, a KeyError is raised.
+        gen_name = spec["name"]
+        use_chat = spec.get("chat", True)
 
-        Warns:
-            Prompts are not truncated. The measured duration includes
-            tokenization, generation, decoding, and the post-generation
-            device synchronization.
+        # Load the tokenizer and model for the specified generator. 
+        # The model is loaded from the Hugging Face repository using 
+        # the provided specification, and it is moved to the 
+        # specified device (CPU, CUDA, or MPS). 
+        # The tokenizer is also loaded to handle text encoding and decoding.
+        tokenizer, model = load(spec, device, ROOT / ".cache")
 
-        Raises:
-            KeyError: If the prompt record lacks ``"id"`` or ``"prompt"``.
-            ValueError: If the prompt and generation budget exceed the model's
-                context window.
-            RuntimeError: If tokenization, model generation, decoding, or
-                device synchronization fails.
-        """
-        # Keep earlier device work outside this timing interval.
-        synchronize(device)
-        # Start the timer to measure the elapsed time for the generation process.
-        start = time.perf_counter()
-        # Extract the prompt text from the input row.
-        text = row["prompt"]
-
-        # If the generator is configured to use a chat template, format the prompt accordingly.
-        if cfg["generator"].get("chat", True):
-            text = tokenizer.apply_chat_template(
-                [{"role": "user", "content": text}],
-                tokenize=False,
-                add_generation_prompt=True,
-            )
-
-        # Tokenize the prompt text without adding special tokens, and move the resulting tensors to the specified device.
-        inputs = tokenizer(text, return_tensors="pt", add_special_tokens=False).to(
-            device
-        )
-        # Length of the input prompt in tokens, used to determine where the generated tokens start in the output.
-        length = inputs.input_ids.shape[1]
-
-        # Check if the combined length of the prompt and the generation budget exceeds the model's maximum position embeddings. 
-        if length + budget > model.config.max_position_embeddings:
-            # If it does, raise a ValueError to prevent silent truncation of the input.
+        # Validate that if the generator is set to use chat mode, 
+        # the tokenizer must have a chat template defined.
+        if use_chat and not tokenizer.chat_template:
             raise ValueError(
-                "Prompt plus generation budget exceeds context; do not silently truncate"
+                f"Set chat=false for generator '{gen_name}' (base LM without a chat template)"
             )
 
-        # Generate the continuation using the model's generate method, 
-        # starting from the specified length to capture only the newly generated tokens. 
-        # The output is converted to a list of token IDs.
-        output = model.generate(**inputs, generation_config=generation)[
-            0, length:
-        ].tolist()
+        @torch.inference_mode()
+        def generate(row, generation):
+            """Generate one continuation and measure its elapsed inference time.
+            
+            The prompt is optionally formatted with the tokenizer's chat
+            template, tokenized without added special tokens, and passed to the
+            model. The generated token IDs are decoded with special tokens
+            removed.
+    
+            Args:
+                row (dict[str, Any]): Prompt record containing ``"id"`` and
+                    ``"prompt"``.
+                generation (transformers.GenerationConfig): Generation settings
+                    passed to the model.
+    
+            Returns:
+                dict[str, Any]: Record containing ``id``, ``prompt``,
+                ``continuation``, elapsed ``seconds``, generated ``tokens``, and
+                boolean ``hit_limit`` indicating whether generation reached the
+                token budget without ending in EOS.
+    
+            Warns:
+                Prompts are not truncated. The measured duration includes
+                tokenization, generation, decoding, and the post-generation
+                device synchronization.
+    
+            Raises:
+                KeyError: If the prompt record lacks ``"id"`` or ``"prompt"``.
+                ValueError: If the prompt and generation budget exceed the model's
+                    context window.
+                RuntimeError: If tokenization, model generation, decoding, or
+                    device synchronization fails.
+            """
+            # Keep the device synchronized before starting the timer to ensure 
+            # accurate measurement of the generation time.
+            synchronize(device)
 
-        # Wait for generation to finish before recording elapsed time.
-        synchronize(device)
+            # Start the timer to measure the elapsed time for the generation process.
+            start = time.perf_counter()
+            # Extract the prompt text from the input row, 
+            # which is expected to contain an "id" and a "prompt" key.
+            text = row["prompt"]
 
-        # Decode the generated token IDs into a string, skipping any special tokens that may be present in the output.
-        continuation = tokenizer.decode(output, skip_special_tokens=True)
+            # If the generator is set to use chat mode, 
+            # the prompt text is formatted using the tokenizer's chat template.
+            if use_chat:
+                text = tokenizer.apply_chat_template(
+                    [{"role": "user", "content": text}],
+                    tokenize=False,
+                    add_generation_prompt=True,
+                )
 
-        # An EOS token at the budget boundary means generation stopped naturally.
-        return {
-            "id": row["id"],
-            "prompt": row["prompt"],
-            "continuation": continuation,
-            "seconds": time.perf_counter() - start,
-            "tokens": len(output),
-            "hit_limit": len(output) == budget and output[-1] != tokenizer.eos_token_id,
-        }
+            # Tokenize the prompt text without adding special tokens,
+            # and move the resulting tensors to the specified device.
+            inputs = tokenizer(text, return_tensors="pt", add_special_tokens=False).to(
+                device
+            )
+            # Length of the tokenized input is calculated to ensure that 
+            # the total length of the prompt plus the generation budget 
+            # does not exceed the model's maximum position embeddings.
+            length = inputs.input_ids.shape[1]
 
-    # For each decoding method
-    for method in ["greedy", "beam", "nucleus"]:
-        # Generate a GenerationConfig object with the specified decoding method, maximum new tokens, and other relevant parameters.
-        generation = GenerationConfig(
-            **decoding_options(method),
-            max_new_tokens=budget,
-            use_cache=True,
-            eos_token_id=tokenizer.eos_token_id,
-            pad_token_id=tokenizer.eos_token_id,
-        )
+            # If it does, a ValueError is raised to prevent silent truncation of the input.
+            if length + budget > model.config.max_position_embeddings:
+                raise ValueError(
+                    "Prompt plus generation budget exceeds context; do not silently truncate"
+                )
 
-        # For each warmup iteration, generate a continuation for the prompts to prime the model and stabilize performance.
-        for i in range(warmups):
-            generate(prompts[i % len(prompts)], generation)
+            # Generate the continuation using the model's generate method, 
+            # starting from the specified length to capture only the newly generated tokens. 
+            # The output is converted to a list of token IDs.
+            output = model.generate(**inputs, generation_config=generation)[
+                0, length:
+            ].tolist()
 
-        # Sampling uses multiple seeds; deterministic methods need only one.
-        seeds = cfg["seeds"] if method == "nucleus" else [cfg["seeds"][0]]
+            # Wait for generation to finish before recording elapsed time.
+            synchronize(device)
+            
+            # Decode the generated token IDs into a string, skipping any special tokens that may be present in the output.
+            continuation = tokenizer.decode(output, skip_special_tokens=True)
 
-        # For each seed
-        for seed in seeds:
-            # Set the random seed for reproducibility.
-            set_seed(seed)  # Warmups must not consume the recorded sampling stream.
+            # An EOS token at the budget boundary means generation stopped naturally.
+            return {
+                "id": row["id"],
+                "prompt": row["prompt"],
+                "continuation": continuation,
+                "seconds": time.perf_counter() - start,
+                "tokens": len(output),
+                "hit_limit": len(output) == budget and output[-1] != tokenizer.eos_token_id,
+            }
 
-            # With the output file opened for writing in UTF-8 encoding, generate continuations for each prompt and write the results to a JSON Lines file.
-            with (out / f"{method}_seed{seed}.jsonl").open("w", encoding="utf-8") as f:
+        # For each decoding method
+        for method in ["greedy", "beam", "nucleus"]:
+            # Generate a GenerationConfig object with the specified decoding method, 
+            # maximum new tokens, and other relevant parameters.
+            generation = GenerationConfig(
+                **decoding_options(method),
+                max_new_tokens=budget,
+                use_cache=True,
+                eos_token_id=tokenizer.eos_token_id,
+                pad_token_id=tokenizer.eos_token_id,
+            )
 
-                # For each prompt
-                for i, row in enumerate(prompts):
-                    # Generate a continuation  
-                    result = {
-                        **generate(row, generation),
-                        "method": method,
-                        "seed": seed,
-                    }
+            # For each warmup iteration, generate a continuation for the prompts to prime the model and stabilize performance.
+            for i in range(warmups):
+                generate(prompts[i % len(prompts)], generation)
 
-                    # Write the result to the output JSON Lines file.
-                    # Flush each record so progress survives interruption.
-                    f.write(json.dumps(result, ensure_ascii=False) + "\n")
-                    f.flush()
+            # Sampling uses multiple seeds; deterministic methods need only one.
+            seeds = cfg["seeds"] if method == "nucleus" else [cfg["seeds"][0]]
 
-                    print(f"{method}, seed {seed}: {i+1}/{len(prompts)}", flush=True)
+            # For each seed
+            for seed in seeds:
+                # Set the random seed for reproducibility.
+                set_seed(seed)
+
+                # With the output file opened for writing in UTF-8 encoding, 
+                with (out / f"{gen_name}__{method}_seed{seed}.jsonl").open("w", encoding="utf-8") as f:
+                    # For each prompt
+                    for i, row in enumerate(prompts):
+                        # Generate a continuation for the current prompt using the specified generation configuration.
+                        result = {
+                            **generate(row, generation),
+                            "generator": gen_name,
+                            "method": method,
+                            "seed": seed,
+                        }
+
+                        # Write the result as a JSON line to the output file, 
+                        # ensuring that non-ASCII characters are preserved.
+                        f.write(json.dumps(result, ensure_ascii=False) + "\n")
+                        f.flush()
+
+                        print(
+                            f"{gen_name} | {method}, seed {seed}: {i+1}/{len(prompts)}",
+                            flush=True,
+                        )
+
+        del model, tokenizer
+        gc.collect()
 
     # Mark the settings as complete and save them to the output directory
     settings["status"] = "complete"

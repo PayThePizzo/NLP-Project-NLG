@@ -68,83 +68,83 @@ def evaluate(folder):
     if settings["status"] != "complete":
         raise ValueError("Run is incomplete")
 
-    # Keep each seed as an independent run within its generation method.
-    runs_by_method = {}
+    # Initialize a dictionary to group runs by (generator, method) pairs 
+    # and a variable to hold the expected prompts.
+    runs_by_pair = {}
     expected_prompts = None
 
-    # For each generation file matching the pattern *_seed*.jsonl, read the records and validate their consistency.
+    # Iterate over all JSONL files in the folder that match the pattern "*_seed*.jsonl".
     for path in sorted(folder.glob("*_seed*.jsonl")):
-        # Read the JSON Lines file
+        # Read the JSONL file and extract the prompts into a dictionary keyed by prompt ID.
         rows = read_jsonl(path)
-        # Extract the prompt IDs
         prompts = {row["id"]: row["prompt"] for row in rows}
 
-        # Check that the prompt IDs match those specified in the settings file.
+        # Validate that the prompts in the file match the expected prompt IDs from the settings.
         if sorted(prompts) != sorted(settings["prompt_ids"]):
             raise ValueError("Missing or extra prompt IDs")
 
-        # Matching IDs alone is insufficient if prompt text changed between runs.
+        # Validate that all files have identical prompts; if not, raise an error.
         if expected_prompts is not None and prompts != expected_prompts:
-            raise ValueError("Methods must receive identical prompts")
+            raise ValueError("Generators and methods must receive identical prompts")
 
-        # Get the expected prompts from the first file for comparison with subsequent files.
+        # Store the prompts for validation in subsequent iterations.
         expected_prompts = prompts
+        generator = rows[0]["generator"]
         method = rows[0]["method"]
         seed = rows[0]["seed"]
 
-        # Check that all records in the file have the same method and seed.
-        if any(row["method"] != method or row["seed"] != seed for row in rows):
-            raise ValueError("Use one file per method and seed")
+        # Validate that all rows in the file have the same generator, method, and seed; if not, raise an error.
+        if any(
+            row["generator"] != generator
+            or row["method"] != method
+            or row["seed"] != seed
+            for row in rows
+        ):
+            raise ValueError("Use one file per generator, method, and seed")
 
-        # Group the runs by method and seed, ensuring that each method has unique seeds and that no duplicates exist.
-        runs = runs_by_method.setdefault(method, [])
+        # Validate that all prompt IDs in the file are unique; if not, raise an error.
+        pair = (generator, method)
+        runs = runs_by_pair.setdefault(pair, [])
 
-        # A method may have several seeds, but each seed must identify one run.
         if any(run[0]["seed"] == seed for run in runs):
             raise ValueError("Duplicate run seed")
 
         runs.append(rows)
 
-    # If no generated outputs were found in the results directory, raise an error.
-    if not runs_by_method:
+    if not runs_by_pair:
         raise ValueError("No generated outputs found")
 
     # Create the rating sheet once. Later evaluations preserve all entered ratings.
     rating_path = folder / "human_ratings.csv"
     key_path = folder / "private_key.json"
 
-    # If neither the rating sheet nor the private key exists, create a new blinded rating sheet and its corresponding private key.
+    # If neither the rating sheet nor the private key exists, create them by sampling up to 30 prompts and generating blinded items for human evaluation.
     if not rating_path.exists() and not key_path.exists():
-        # Use a fixed sample and the lowest seed so the rating set is reproducible.
         sampled_prompt_ids = random.Random(42).sample(
             sorted(expected_prompts), min(30, len(expected_prompts))
         )
         rating_items = []
 
-        for method, runs in sorted(runs_by_method.items()):
+        for (generator, method), runs in sorted(runs_by_pair.items()):
             primary = min(runs, key=lambda run: run[0]["seed"])
 
             for row in primary:
                 if row["id"] in sampled_prompt_ids:
-                    rating_items.append((method, row))
+                    rating_items.append((generator, method, row))
 
-        # Shuffle the combined items so raters cannot infer method from ordering.
         random.Random(42).shuffle(rating_items)
         private_key, rating_rows = {}, []
 
-        # For each item in the shuffled list
-        for i, (method, row) in enumerate(rating_items):
-            # Create a unique item ID with zero-padded numbering.
+        for i, (generator, method, row) in enumerate(rating_items):
             item = f"R{i:03d}"
 
-            # Store the method mapping separate from the sheet shown to raters.
             private_key[item] = {
+                "generator": generator,
                 "method": method,
                 "prompt_id": row["id"],
                 "response": row["continuation"],
             }
 
-            # Prepare the rating row with empty fields for human ratings.
             rating_rows.append(
                 {
                     "item": item,
@@ -167,35 +167,27 @@ def evaluate(folder):
     # Compare against the same primary run used when the rating sheet was created.
     current_outputs = {}
 
-    # For each method
-    for method, runs in runs_by_method.items():
-        # Find the primary run with the lowest seed for consistency in validation.
+    for pair, runs in runs_by_pair.items():
         primary_run = min(runs, key=lambda run: run[0]["seed"])
-        # Store the current outputs for each method, mapping prompt IDs to their corresponding continuations.
-        current_outputs[method] = {
+        current_outputs[pair] = {
             row["id"]: row["continuation"] for row in primary_run
         }
 
-    # Calculate the expected number of ratings based on the number of methods and the number of sampled prompts (up to 30).
-    expected_rating_count = len(runs_by_method) * min(30, len(expected_prompts))
+    expected_rating_count = len(runs_by_pair) * min(30, len(expected_prompts))
 
-    # Validate that the number of items in the private key matches the expected count based on the number of methods and sampled prompts.
     if len(private_key) != expected_rating_count:
         raise ValueError(
-            "Methods or outputs changed; use a fresh results directory for new ratings"
+            "Generators, methods, or outputs changed; use a fresh results directory for new ratings"
         )
 
-    # Reject stale keys if a method's primary-seed response has changed.
     for info in private_key.values():
-        # Get the current outputs for the method specified in the private key.
-        method_outputs = current_outputs.get(info["method"], {})
-        current_response = method_outputs.get(info["prompt_id"])
+        pair = (info["generator"], info["method"])
+        pair_outputs = current_outputs.get(pair, {})
+        current_response = pair_outputs.get(info["prompt_id"])
 
-        # If the current response does not match the stored response in the private key
         if current_response != info["response"]:
-            # Raise an error indicating that methods or outputs have changed and a fresh results directory is needed for new ratings.
             raise ValueError(
-                "Methods or outputs changed; use a fresh results directory for new ratings"
+                "Generators, methods, or outputs changed; use a fresh results directory for new ratings"
             )
 
     # Require exactly one rating row for each blinded item.
@@ -225,14 +217,15 @@ def evaluate(folder):
                 if value not in range(1, 6):
                     raise ValueError("Use integer ratings from 1 to 5")
 
-                method_scores = human_scores.setdefault(info["method"], {})
-                method_scores.setdefault(col, []).append(value)
+                pair = (info["generator"], info["method"])
+                pair_scores = human_scores.setdefault(pair, {})
+                pair_scores.setdefault(col, []).append(value)
 
     summary = []
 
-    # Average within each seed first, then summarize across seeds.
-    for method, runs in sorted(runs_by_method.items()):
+    for (generator, method), runs in sorted(runs_by_pair.items()):
         row = {
+            "generator": generator,
             "method": method,
             "prompts": len(runs[0]),
             "seeds": len(runs),
@@ -245,7 +238,6 @@ def evaluate(folder):
             ("repetition", lambda record: repetition(record["continuation"])),
         ]
         for name, measure in metric_functions:
-            # Each seed contributes equally, regardless of record count.
             seed_means = [st.mean(measure(record) for record in run) for run in runs]
             row[name] = st.mean(seed_means)
             row[name + "_seed_sd"] = (
@@ -264,7 +256,7 @@ def evaluate(folder):
         )
 
         for col in ["relevance_1_to_5", "coherence_1_to_5"]:
-            ratings_for_metric = human_scores.get(method, {}).get(col, [])
+            ratings_for_metric = human_scores.get((generator, method), {}).get(col, [])
             row[col] = st.mean(ratings_for_metric) if ratings_for_metric else None
             row[col + "_rated_count"] = len(ratings_for_metric)
 
