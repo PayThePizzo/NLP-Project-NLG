@@ -15,7 +15,6 @@ from evaluate import evaluate
 
 ROOT = Path(__file__).resolve().parent
 
-
 class Checks(unittest.TestCase):
     """Offline regression tests for scoring, decoding, and evaluation helpers."""
 
@@ -239,24 +238,35 @@ class Checks(unittest.TestCase):
         """
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            # Create a valid run fixture without invoking generation.
+            # Create a completed run with independent outputs for two generators.
             save_json(
                 root / "settings.json",
                 {"status": "complete", "quick_check": True, "prompt_ids": ["a"]},
             )
-            row = {
-                "id": "a",
-                "prompt": "story",
-                "continuation": "a b c",
-                "method": "greedy",
-                "seed": 42,
-                "seconds": 0.1,
-                "tokens": 3,
-                "hit_limit": False,
-            }
-            (root / "greedy_seed42.jsonl").write_text(json.dumps(row) + "\n")
+            for generator, continuation in [
+                ("generator-a", "a b c"),
+                ("generator-b", "d e f"),
+            ]:
+                row = {
+                    "id": "a",
+                    "prompt": "story",
+                    "continuation": continuation,
+                    "generator": generator,
+                    "method": "greedy",
+                    "seed": 42,
+                    "seconds": 0.1,
+                    "tokens": 3,
+                    "hit_limit": False,
+                }
+                (root / f"{generator}__greedy_seed42.jsonl").write_text(
+                    json.dumps(row) + "\n"
+                )
             first = evaluate(root)
-            self.assertIsNone(first[0]["relevance_1_to_5"])
+            self.assertEqual(
+                {row["generator"] for row in first}, {"generator-a", "generator-b"}
+            )
+            self.assertTrue(all(row["method"] == "greedy" for row in first))
+            self.assertTrue(all(row["relevance_1_to_5"] is None for row in first))
             sheet = root / "human_ratings.csv"
             before = sheet.read_text()
             # Re-evaluation must preserve scores already entered by a rater.
@@ -264,13 +274,27 @@ class Checks(unittest.TestCase):
             self.assertEqual(sheet.read_text(), before)
             with sheet.open(newline="") as f:
                 rows = list(csv.DictReader(f))
-            # The private key maps methods; the blind sheet must not expose them.
+            # The private key maps generators and methods; the sheet exposes neither.
             self.assertNotIn("method", rows[0])
-            rows[0]["relevance_1_to_5"] = "4"
+            self.assertNotIn("generator", rows[0])
+            private_key = json.loads((root / "private_key.json").read_text())
+            expected_scores = {"generator-a": 4, "generator-b": 2}
+            for rating in rows:
+                generator = private_key[rating["item"]]["generator"]
+                rating["relevance_1_to_5"] = str(expected_scores[generator])
             from run import write_csv
 
             write_csv(sheet, rows)
-            self.assertEqual(evaluate(root)[0]["relevance_1_to_5"], 4)
+            summaries = {
+                row["generator"]: row for row in evaluate(root)
+            }
+            self.assertEqual(
+                {
+                    generator: row["relevance_1_to_5"]
+                    for generator, row in summaries.items()
+                },
+                expected_scores,
+            )
 
     def test_refuses_incomplete_run(self):
         """Verify evaluation rejects a run not marked complete.
