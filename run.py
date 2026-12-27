@@ -1,12 +1,12 @@
 """Run original-text perplexity scoring and configurable text-generation experiments."""
 
-import argparse
 import gc
 import json
 import math
 import platform
 from pathlib import Path
 import time
+from cli import build_run_parser
 from io_utils import file_hash, read_jsonl, save_json, write_csv
 from decoders import decoding_options
 from logger import get_logger, setup_logging, update_log_file
@@ -220,30 +220,7 @@ def main():
         OSError: If result files cannot be created or written.
         ImportError: If PyTorch or Transformers is unavailable.
     """
-    # =============================================================================
-    # SET CLI ARGS
-    # =============================================================================
-    # TODO: Move CLI to a separate file and add --help text for each argument.
-    p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--config", default="config.json")
-    p.add_argument(
-        "--output",
-        help="Fresh result directory; defaults to results/full or results/quick",
-    )
-    p.add_argument("--device", choices=["auto", "cpu", "mps", "cuda"], default="auto")
-    p.add_argument(
-        "--quick",
-        action="store_true",
-        help="Two examples, short outputs: execution check only",
-    )
-    p.add_argument(
-        "--debug",
-        action="store_true",
-        help="Enable verbose debug logging",
-    )
-    # =============================================================================
-    # PARSE CLI ARGS
-    # =============================================================================
+    p = build_run_parser(description=__doc__)
     a = p.parse_args()
 
     # Load the configuration. 

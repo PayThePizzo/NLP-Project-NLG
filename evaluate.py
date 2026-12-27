@@ -1,11 +1,11 @@
 """Summarize generator/decoder results and manage blinded quality ratings."""
 
-import argparse
 import csv
 import json
 from pathlib import Path
 import random
 import statistics as st
+from cli import build_evaluate_parser
 from io_utils import read_jsonl, save_json, write_csv
 from metrics import words, trigrams, repetition, diversity
 from logger import get_logger, setup_logging, update_log_file
@@ -301,10 +301,7 @@ def evaluate(folder):
 
 
 if __name__ == "__main__":
-    # TODO: Move CLI to a separate file and add --help text for each argument.
-    p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--results", default="results/full")
-    p.add_argument("--debug", action="store_true")
+    p = build_evaluate_parser(description=__doc__)
     args = p.parse_args()
 
     # FIXME: File di log residuo (evaluate_2.py): 

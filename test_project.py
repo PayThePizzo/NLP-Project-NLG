@@ -8,6 +8,7 @@ import tempfile
 from types import SimpleNamespace
 import unittest
 from run import score_document
+from cli import build_evaluate_parser, build_run_parser
 from decoders import decoding_options
 from io_utils import  save_json, file_hash
 from metrics import repetition, diversity
@@ -17,6 +18,45 @@ ROOT = Path(__file__).resolve().parent
 
 class Checks(unittest.TestCase):
     """Offline regression tests for scoring, decoding, and evaluation helpers."""
+
+    def test_run_cli_arguments(self):
+        parser = build_run_parser()
+
+        defaults = parser.parse_args([])
+        self.assertEqual(defaults.config, "config.json")
+        self.assertIsNone(defaults.output)
+        self.assertEqual(defaults.device, "auto")
+        self.assertFalse(defaults.quick)
+        self.assertFalse(defaults.debug)
+
+        args = parser.parse_args(
+            [
+                "--config",
+                "custom.json",
+                "--output",
+                "results/custom",
+                "--device",
+                "cpu",
+                "--quick",
+                "--debug",
+            ]
+        )
+        self.assertEqual(args.config, "custom.json")
+        self.assertEqual(args.output, "results/custom")
+        self.assertEqual(args.device, "cpu")
+        self.assertTrue(args.quick)
+        self.assertTrue(args.debug)
+
+    def test_evaluate_cli_arguments(self):
+        parser = build_evaluate_parser()
+
+        defaults = parser.parse_args([])
+        self.assertEqual(defaults.results, "results/full")
+        self.assertFalse(defaults.debug)
+
+        args = parser.parse_args(["--results", "results/custom", "--debug"])
+        self.assertEqual(args.results, "results/custom")
+        self.assertTrue(args.debug)
 
     def test_loss_and_window_coverage(self):
         """Check token coverage and summed loss across overlapping windows.
