@@ -10,7 +10,7 @@ from logger import get_logger
 
 ROOT = Path(__file__).resolve().parent
 
-logger = get_logger("pipeline.io_utils")
+logger = get_logger("io_utils")
 
 # TODO: Add input and output types
 # TODO: Add more logging

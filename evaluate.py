@@ -10,7 +10,7 @@ from io_utils import read_jsonl, save_json, write_csv
 from metrics import words, trigrams, repetition, diversity
 from logger import get_logger, setup_logging, update_log_file
 
-log = get_logger("pipeline.evaluate")
+log = get_logger("evaluate")
 
 
 def evaluate(folder):
@@ -301,10 +301,15 @@ def evaluate(folder):
 
 
 if __name__ == "__main__":
+    # TODO: Move CLI to a separate file and add --help text for each argument.
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--results", default="results/full")
     p.add_argument("--debug", action="store_true")
     args = p.parse_args()
 
+    # FIXME: File di log residuo (evaluate_2.py): 
+    # lanciandolo da CLI, setup_logging(debug=args.debug) viene chiamato senza log_dir, 
+    # creando una cartella logs/pipeline.log accanto a logger.py prima 
+    # che update_log_file(folder) sposti l'handler dentro la directory dei risultati
     setup_logging(debug=args.debug)
     evaluate(args.results)

@@ -5,7 +5,7 @@ import re
 import statistics as st
 from logger import get_logger, setup_logging, update_log_file
 
-log = get_logger("pipeline.evaluate")
+log = get_logger("metrics")
 
 
 def words(text):

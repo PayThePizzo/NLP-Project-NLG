@@ -2,7 +2,7 @@
 
 from logger import get_logger, setup_logging, update_log_file
 
-log = get_logger("pipeline.decoders")
+log = get_logger("decoders")
 
 
 def decoding_options(method):

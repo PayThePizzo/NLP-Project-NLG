@@ -11,7 +11,7 @@ from io_utils import file_hash, read_jsonl, save_json, write_csv
 from decoders import decoding_options
 from logger import get_logger, setup_logging, update_log_file
 
-log = get_logger("pipeline.run")
+log = get_logger("run")
 
 ROOT = Path(__file__).resolve().parent
 
@@ -223,6 +223,7 @@ def main():
     # =============================================================================
     # SET CLI ARGS
     # =============================================================================
+    # TODO: Move CLI to a separate file and add --help text for each argument.
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--config", default="config.json")
     p.add_argument(
