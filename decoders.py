@@ -25,9 +25,12 @@ def decoding_options(method):
     Raises:
         ValueError: If ``method`` is not one of the supported names.
     """
+    log.debug("🎛️ Resolving decoding method %s", method)
     if method == "greedy":
+        log.debug("✅ Selected greedy decoding")
         return {"do_sample": False, "num_beams": 1}
     if method == "beam":
+        log.debug("✅ Selected beam decoding")
         return {
             "do_sample": False,
             "num_beams": 3,
@@ -35,6 +38,7 @@ def decoding_options(method):
             "length_penalty": 1.0,
         }
     if method == "nucleus":
+        log.debug("✅ Selected nucleus decoding")
         return {
             "do_sample": True,
             "num_beams": 1,
@@ -42,5 +46,6 @@ def decoding_options(method):
             "top_p": 0.9,
             "top_k": 0,
         }
+    log.error("❌ Unknown decoding method: %s", method)
     raise ValueError("Unknown decoding method")
 

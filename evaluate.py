@@ -65,15 +65,18 @@ def evaluate(folder):
     """
     # Convert the input folder to a Path object for consistent path handling.
     folder = Path(folder)
+    log.info("🚀 Starting evaluation for %s", folder)
 
     # Load the settings file to check for completion and retrieve prompt IDs.
     settings = json.loads((folder / "settings.json").read_text())
+    log.debug("📋 Loaded run settings: status=%s quick_check=%s", settings["status"], settings["quick_check"])
 
     update_log_file(folder)
     log.set_context(task="eval")
 
     # Check that the run is marked as complete in the settings file.
     if settings["status"] != "complete":
+        log.error("❌ Cannot evaluate incomplete run: status=%s", settings["status"])
         raise ValueError("Run is incomplete")
 
     # Initialize a dictionary to group runs by (generator, method) pairs 
@@ -83,16 +86,19 @@ def evaluate(folder):
 
     # Iterate over all JSONL files in the folder that match the pattern "*_seed*.jsonl".
     for path in sorted(folder.glob("*_seed*.jsonl")):
+        log.debug("📂 Loading generation file %s", path.name)
         # Read the JSONL file and extract the prompts into a dictionary keyed by prompt ID.
         rows = read_jsonl(path)
         prompts = {row["id"]: row["prompt"] for row in rows}
 
         # Validate that the prompts in the file match the expected prompt IDs from the settings.
         if sorted(prompts) != sorted(settings["prompt_ids"]):
+            log.error("❌ Prompt IDs do not match settings in %s", path.name)
             raise ValueError("Missing or extra prompt IDs")
 
         # Validate that all files have identical prompts; if not, raise an error.
         if expected_prompts is not None and prompts != expected_prompts:
+            log.error("❌ Inconsistent prompts across generation files")
             raise ValueError("Generators and methods must receive identical prompts")
 
         # Store the prompts for validation in subsequent iterations.
@@ -108,6 +114,7 @@ def evaluate(folder):
             or row["seed"] != seed
             for row in rows
         ):
+            log.error("❌ Mixed generator, method, or seed values in %s", path.name)
             raise ValueError("Use one file per generator, method, and seed")
 
         # Validate that all prompt IDs in the file are unique; if not, raise an error.
@@ -115,14 +122,32 @@ def evaluate(folder):
         runs = runs_by_pair.setdefault(pair, [])
 
         if any(run[0]["seed"] == seed for run in runs):
+            log.error("❌ Duplicate seed %s for %s/%s", seed, generator, method)
             raise ValueError("Duplicate run seed")
 
         runs.append(rows)
+        log.debug(
+            "✅ Loaded %s: generator=%s method=%s seed=%s records=%d",
+            path.name,
+            generator,
+            method,
+            seed,
+            len(rows),
+        )
 
     if not runs_by_pair:
+        log.error("❌ No generated outputs found in %s", folder)
         raise ValueError("No generated outputs found")
 
-    log.info("Loaded %d generator/method pairs", len(runs_by_pair))
+    log.info("📊 Loaded %d generator/method pairs", len(runs_by_pair))
+    for (generator, method), runs in sorted(runs_by_pair.items()):
+        log.info(
+            "🧪 Pair %s/%s: seeds=%d prompts=%d",
+            generator,
+            method,
+            len(runs),
+            len(runs[0]),
+        )
 
     # Create the rating sheet once. Later evaluations preserve all entered ratings.
     rating_path = folder / "human_ratings.csv"
@@ -131,9 +156,11 @@ def evaluate(folder):
     # If neither the rating sheet nor the private key exists, 
     # create them by sampling up to 30 prompts and generating blinded items for human evaluation.
     if not rating_path.exists() and not key_path.exists():
+        log.info("📝 Creating blinded rating artifacts")
         sampled_prompt_ids = random.Random(42).sample(
             sorted(expected_prompts), min(30, len(expected_prompts))
         )
+        log.debug("🎲 Selected %d prompts for human ratings", len(sampled_prompt_ids))
         rating_items = []
 
         for (generator, method), runs in sorted(runs_by_pair.items()):
@@ -170,10 +197,13 @@ def evaluate(folder):
         write_csv(rating_path, rating_rows)
         save_json(key_path, private_key)
 
-        log.info("Created blinded human_ratings.csv (%d items)", len(rating_rows))
+        log.info("✅ Created blinded human_ratings.csv (%d items)", len(rating_rows))
+    else:
+        log.info("📋 Existing human rating artifacts found; validating against outputs")
 
     # Ratings and their private mapping must be kept together for validation.
     if not rating_path.exists() or not key_path.exists():
+        log.error("❌ Both human_ratings.csv and private_key.json must be present")
         raise ValueError("Both rating sheet and private key must be present")
 
     # Load the private key to validate existing ratings against the current outputs.
@@ -190,16 +220,22 @@ def evaluate(folder):
     expected_rating_count = len(runs_by_pair) * min(30, len(expected_prompts))
 
     if len(private_key) != expected_rating_count:
+        log.error(
+            "❌ Rating key mismatch: expected=%d actual=%d",
+            expected_rating_count,
+            len(private_key),
+        )
         raise ValueError(
             "Generators, methods, or outputs changed; use a fresh results directory for new ratings"
         )
 
-    for info in private_key.values():
+    for item, info in private_key.items():
         pair = (info["generator"], info["method"])
         pair_outputs = current_outputs.get(pair, {})
         current_response = pair_outputs.get(info["prompt_id"])
 
         if current_response != info["response"]:
+            log.error("❌ Stored rating response changed for item %s", item)
             raise ValueError(
                 "Generators, methods, or outputs changed; use a fresh results directory for new ratings"
             )
@@ -212,6 +248,7 @@ def evaluate(folder):
     if len(rating_rows) != len(private_key) or {
         row["item"] for row in rating_rows
     } != set(private_key):
+        log.error("❌ Rating rows removed or duplicated")
         raise ValueError("Rating rows were removed or duplicated")
 
     human_scores = {}
@@ -222,6 +259,7 @@ def evaluate(folder):
         info = private_key[row["item"]]
 
         if row["response"] != info["response"]:
+            log.error("❌ Rating response text changed for item %s", row["item"])
             raise ValueError("Response text in rating sheet changed")
 
         for col in ["relevance_1_to_5", "coherence_1_to_5"]:
@@ -229,11 +267,19 @@ def evaluate(folder):
                 value = int(row[col])
 
                 if value not in range(1, 6):
+                    log.error("❌ Invalid rating in %s for item %s: %r", col, row["item"], row[col])
                     raise ValueError("Use integer ratings from 1 to 5")
 
                 pair = (info["generator"], info["method"])
                 pair_scores = human_scores.setdefault(pair, {})
                 pair_scores.setdefault(col, []).append(value)
+
+    for col in ["relevance_1_to_5", "coherence_1_to_5"]:
+        rated_count = sum(
+            len(scores_by_metric.get(col, []))
+            for scores_by_metric in human_scores.values()
+        )
+        log.info("⭐ %s: %d ratings entered", col, rated_count)
 
     summary = []
 
@@ -275,14 +321,23 @@ def evaluate(folder):
             ratings_for_metric = human_scores.get((generator, method), {}).get(col, [])
             row[col] = st.mean(ratings_for_metric) if ratings_for_metric else None
             row[col + "_rated_count"] = len(ratings_for_metric)
+            if not ratings_for_metric:
+                log.warning(
+                    "⚠️ No human ratings entered for %s/%s %s",
+                    generator,
+                    method,
+                    col,
+                )
 
         # Format the diversity value to three decimal places if it is not None; otherwise, use "n/a".
         div_str = (
             f"{row['diversity']:.3f}" if row["diversity"] is not None else "n/a"
         )
 
-        log.debug(
-            "words=%.1f rep=%.3f div=%s empty=%d",
+        log.info(
+            "📈 Summary %s/%s | words=%.1f rep=%.3f div=%s empty=%d",
+            generator,
+            method,
             row["words"],
             row["repetition"],
             div_str,
@@ -294,8 +349,7 @@ def evaluate(folder):
     log.clear_context()
     # The returned rows and CSV contain the same per-method summaries.
     write_csv(folder / "generation_results.csv", summary)
-    log.info("Saved generation_results.csv and human_ratings.csv in %s", folder)
-    print(f"Saved generation_results.csv and human_ratings.csv in {folder}")
+    log.info("🏁 Saved generation_results.csv and human_ratings.csv in %s", folder)
 
     return summary
 
@@ -303,10 +357,9 @@ def evaluate(folder):
 if __name__ == "__main__":
     p = build_evaluate_parser(description=__doc__)
     args = p.parse_args()
-
-    # FIXME: File di log residuo (evaluate_2.py): 
-    # lanciandolo da CLI, setup_logging(debug=args.debug) viene chiamato senza log_dir, 
-    # creando una cartella logs/pipeline.log accanto a logger.py prima 
-    # che update_log_file(folder) sposti l'handler dentro la directory dei risultati
     setup_logging(debug=args.debug)
-    evaluate(args.results)
+    try:
+        evaluate(args.results)
+    except Exception as error:
+        log.error("❌ Evaluation failed: %s", error)
+        raise

@@ -28,7 +28,9 @@ def words(text):
     # Keep straight and curly apostrophes inside contractions.
     word_pattern = r"\b\w+(?:['’]\w+)*\b"
 
-    return re.findall(word_pattern, normalized_text)
+    tokens = re.findall(word_pattern, normalized_text)
+    log.debug("🔤 Tokenized text into %d words", len(tokens))
+    return tokens
 
 
 def trigrams(text):
@@ -79,11 +81,13 @@ def repetition(text):
     trigram_list = trigrams(text)
 
     if not trigram_list:
+        log.debug("📉 Repetition unavailable for text with fewer than 3 words")
         return 0.0
 
     # Use a set to count unique trigrams, then compute the repeated fraction.
     unique_trigrams = set(trigram_list)
     repeated_fraction = 1 - len(unique_trigrams) / len(trigram_list)
+    log.debug("📉 Repetition fraction=%.3f", repeated_fraction)
 
     return repeated_fraction
 

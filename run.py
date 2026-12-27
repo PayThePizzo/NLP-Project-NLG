@@ -266,7 +266,8 @@ def main():
     out.mkdir(parents=True)
     setup_logging(debug=a.debug, log_dir=out)
     log.info(
-        "Starting run | device=%s quick=%s budget=%d warmups=%d docs=%d prompts=%d",
+        "🚀 Starting run | output=%s device=%s quick=%s budget=%d warmups=%d docs=%d prompts=%d",
+        out,
         device,
         a.quick,
         budget,
@@ -310,7 +311,7 @@ def main():
     # For each language model specified in the configuration
     for spec in cfg["language_models"]:
         log.set_context(task="ppl", model=spec["name"])
-        log.info("Loading model %s", spec["model"])
+        log.info("📥 Loading PPL model %s", spec["model"])
 
         # Load the tokenizer and model for the specified language model
         tokenizer, model = load(spec, device, ROOT / ".cache")
@@ -318,6 +319,11 @@ def main():
         # Ensure that the model's context window is at least 1024 tokens. 
         if model.config.max_position_embeddings < 1024:
             # If the model's maximum position embeddings are less than 1024, a ValueError is raised.
+            log.error(
+                "❌ PPL model %s context window is too small: %d",
+                spec["name"],
+                model.config.max_position_embeddings,
+            )
             raise ValueError("This protocol requires a context window of at least 1024")
 
         nll, tokens = 0.0, 0
@@ -341,11 +347,10 @@ def main():
 
             # Pool token losses before exponentiating; do not average document PPLs.
             nll, tokens = nll + loss, tokens + n
-            print(f"PPL {spec['name']}: {i+1}/{len(documents)}", flush=True)
-            log.info("%d/%d", i + 1, len(documents))
+            log.info("PPL %s: %d/%d", spec["name"], i + 1, len(documents))
 
         ppl = math.exp(nll / tokens)
-        log.info("Done | nll=%.4f ppl=%.4f tokens=%d", nll / tokens, ppl, tokens)
+        log.info("✅ PPL done | model=%s ppl=%.4f tokens=%d", spec["name"], ppl, tokens)
         # Append the results for the current model.
         lm_results.append(
             {
@@ -391,7 +396,7 @@ def main():
         use_chat = spec.get("chat", True)
 
         log.set_context(task="gen", model=gen_name)
-        log.info("Loading generator %s (chat=%s)", spec["model"], use_chat)
+        log.info("📥 Loading generator %s (chat=%s)", spec["model"], use_chat)
 
         # Load the tokenizer and model for the specified generator. 
         # The model is loaded from the Hugging Face repository using 
@@ -545,18 +550,20 @@ def main():
                         f.write(json.dumps(result, ensure_ascii=False) + "\n")
                         f.flush()
 
-                        log.info("%d/%d", i + 1, len(prompts))
+                        log.info(
+                            "%s | %s, seed %d: %d/%d",
+                            gen_name,
+                            method,
+                            seed,
+                            i + 1,
+                            len(prompts),
+                        )
                         log.debug(
                             "id=%s tokens=%d sec=%.2f hit_limit=%s",
                             result["id"],
                             result["tokens"],
                             result["seconds"],
                             result["hit_limit"],
-                        )
-
-                        print(
-                            f"{gen_name} | {method}, seed {seed}: {i+1}/{len(prompts)}",
-                            flush=True,
                         )
 
         del model, tokenizer
@@ -567,8 +574,7 @@ def main():
     settings["status"] = "complete"
     # Save the final settings to a JSON file in the output directory, indicating that the experiment has finished successfully.
     save_json(out / "settings.json", settings)
-    log.info("Finished. Next: python evaluate.py --results %s", out)
-    print(f"Finished. Next: python evaluate.py --results {out}")
+    log.info("🏁 Finished. Next: python evaluate.py --results %s", out)
 
 
 if __name__ == "__main__":

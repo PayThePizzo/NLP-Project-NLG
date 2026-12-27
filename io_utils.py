@@ -13,7 +13,6 @@ ROOT = Path(__file__).resolve().parent
 logger = get_logger("io_utils")
 
 # TODO: Add input and output types
-# TODO: Add more logging
 
 def create_folder_if_not_exists(
     folder_path: str, name: str, warning_message: str = None
@@ -162,13 +161,14 @@ def read_jsonl(path):
                     rows.append(json.loads(line))
 
     except (OSError, json.JSONDecodeError) as error:
-        # Add structured logging here if file-level diagnostics are needed.
-        logger.error("Failed to read JSONL file %s: %s", os.path.basename(file_path), error)
+        logger.error("❌ Failed to read JSONL file %s: %s", os.path.basename(file_path), error)
         raise
 
     if not rows or len({r["id"] for r in rows}) != len(rows):
+        logger.error("❌ Invalid JSONL data in %s: empty or duplicate IDs", os.path.basename(file_path))
         raise ValueError("Expected nonempty data with unique IDs")
 
+    logger.debug("📂 Read %d records from %s", len(rows), os.path.basename(file_path))
     return rows
 
 
@@ -203,11 +203,10 @@ def save_json(path, value):
             file.write(json_text)
 
     except OSError as error:
-        # Add structured logging here if file-level diagnostics are needed.
-        logger.error("Failed to write JSON file %s: %s", os.path.basename(file_path), error)
+        logger.error("❌ Failed to write JSON file %s: %s", os.path.basename(file_path), error)
         raise
 
-    pass
+    logger.debug("💾 Wrote JSON file %s", os.path.basename(file_path))
 
 
 def write_csv(path, rows):
@@ -245,9 +244,10 @@ def write_csv(path, rows):
             writer.writerows(rows)
 
     except OSError as error:
-        # Add structured logging here if file-level diagnostics are needed.
         logger.error("❌ Failed to write CSV file %s: %s", os.path.basename(file_path), error)
         raise
+
+    logger.debug("💾 Wrote CSV file %s with %d rows", os.path.basename(file_path), len(rows))
 
 
 def file_hash(path):
@@ -272,12 +272,13 @@ def file_hash(path):
         with open(file_path, "rb") as file:
             file_contents = file.read()
     except OSError as error:
-        # Keep filename context available for future structured logging.
         logger.error(
-            "Failed to read file for hashing %s: %s",
+            "❌ Failed to read file for hashing %s: %s",
             os.path.basename(file_path),
             error,
         )
         raise
 
-    return hashlib.sha256(file_contents).hexdigest()
+    digest = hashlib.sha256(file_contents).hexdigest()
+    logger.debug("🔐 Hashed %s: %s", os.path.basename(file_path), digest)
+    return digest
