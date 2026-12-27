@@ -27,6 +27,7 @@ nav:
   - metrics: reference/metrics.md
   - io_utils: reference/io_utils.md
   - logger: reference/logger.md
+  - cli: reference/cli.md
 
 theme:
   name: dracula
