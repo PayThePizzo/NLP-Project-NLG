@@ -22,8 +22,9 @@ def create_folder_if_not_exists(
 
     Checks for the directory's existence and, if absent, calls
     :func:`os.makedirs` with ``exist_ok=True``. All intermediate parent
-    directories are created automatically. An optional warning is emitted after
-    successful creation to alert the caller (e.g. "default config will be used").
+    directories are created automatically. An optional warning is emitted
+    after the directory is created, e.g. to note that a default config will
+    be used.
 
     Args:
         folder_path (str): Absolute or relative path of the directory to create.
@@ -88,10 +89,10 @@ def create_file_if_not_exists(
         name (str): Human-readable label for log messages (e.g. ``"K.txt"``).
         warning_message (str | None): If provided, logged at WARNING level when
             the file is missing or has the wrong extension. Defaults to ``None``.
-        creation_func (Callable | None): Zero-argument callable invoked to
-            write the missing file. Callers should pre-bind any arguments via
-            ``lambda`` or :func:`functools.partial`. Defaults to ``None``
-            (no file is written, only the warning is emitted).
+        creation_func (Callable | None): Callable invoked to write the file
+            when it is missing or has the wrong extension. ``*args`` and
+            ``**kwargs`` are forwarded to it. Defaults to ``None`` (no file
+            is written, but the optional warning is still emitted).
         *args (Any): Positional arguments forwarded to ``creation_func``.
         **kwargs (Any): Keyword arguments forwarded to ``creation_func``.
 

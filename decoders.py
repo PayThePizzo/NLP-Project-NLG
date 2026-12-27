@@ -1,5 +1,10 @@
 """Decoding methods for text generation."""
 
+from logger import get_logger, setup_logging, update_log_file
+
+log = get_logger("pipeline.decoders")
+
+
 def decoding_options(method):
     """Return generation parameters for one supported decoding method.
 

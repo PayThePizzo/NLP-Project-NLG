@@ -1,4 +1,4 @@
-"""Summarize generation diagnostics and prepare/read a blinded quality-rating sheet."""
+"""Summarize generator/decoder results and manage blinded quality ratings."""
 
 import argparse
 import csv
@@ -8,16 +8,20 @@ import random
 import statistics as st
 from io_utils import read_jsonl, save_json, write_csv
 from metrics import words, trigrams, repetition, diversity
+from logger import get_logger, setup_logging, update_log_file
+
+log = get_logger("pipeline.evaluate")
 
 
 def evaluate(folder):
-    """Summarize generated outputs and prepare or read human ratings.
+    """Summarize generated outputs by generator and method, and manage ratings.
 
     The results directory is checked for a completed run and consistent
     prompts, methods, and seeds. If neither rating file exists, this function
     creates a blinded ``human_ratings.csv`` and its matching ``private_key.json``
-    using up to 30 prompts. It validates existing rating entries, calculates
-    per-method generation and human-rating metrics, writes
+    using up to 30 prompts per generator/method pair. It validates existing
+    rating entries, calculates
+    per-generator/method generation and human-rating metrics, writes
     ``generation_results.csv``, and returns those summaries.
 
     Args:
@@ -26,30 +30,31 @@ def evaluate(folder):
             files. The settings file must have ``status`` set to
             ``"complete"`` and include ``prompt_ids`` and ``quick_check``.
             Generation records must include ``id``, ``prompt``,
-            ``continuation``, ``method``, ``seed``, ``seconds``, and
-            ``hit_limit``.
+            ``continuation``, ``generator``, ``method``, ``seed``,
+            ``seconds``, and ``hit_limit``.
 
     Returns:
-        list[dict[str, Any]]: One summary dictionary per method, containing
-        prompt and seed counts, the quick-check flag, mean generation time,
-        word count and repetition, standard deviations across seed means,
-        trigram diversity, token-limit and empty-output measures, and human
-        relevance/coherence means and rated counts.
+        list[dict[str, Any]]: One summary dictionary per generator/method pair,
+        containing prompt and seed counts, the quick-check flag, mean
+        generation time, word count and repetition, standard deviations across
+        seed means, trigram diversity, token-limit and empty-output measures,
+        and human relevance/coherence means and rated counts.
 
     Warns:
-        ``private_key.json`` maps blinded rating item IDs to methods, prompt
-        IDs, and responses; keep it private from raters. Existing ratings are
-        preserved on reruns. If either rating file exists, both must remain
-        present. Changing the evaluated outputs requires a fresh results
-        directory.
+        ``private_key.json`` maps blinded rating item IDs to generators,
+        methods, prompt IDs, and responses; keep it private from raters.
+        Existing ratings are preserved on reruns. If either rating file
+        exists, both must remain present. Changing the evaluated outputs
+        requires a fresh results directory.
 
     Raises:
         ValueError: If the run is incomplete, prompt IDs differ from the
-            settings or between methods, a file mixes methods or seeds, a
-            method/seed pair is duplicated, a generation file is empty or has
-            duplicate IDs, no outputs are found, the rating files are
-            inconsistent, outputs or rating rows have been changed, or a
-            non-blank rating is not an integer from 1 to 5.
+            settings or between files, a file mixes generators, methods, or
+            seeds, a generator/method/seed combination is duplicated, a
+            generation file is empty or has duplicate IDs, no outputs are
+            found, the rating files are inconsistent, outputs or rating rows
+            have been changed, or a non-blank rating is not an integer from 1
+            to 5.
         FileNotFoundError: If a required input file is missing.
         json.JSONDecodeError: If a JSON settings, key, or generation record
             cannot be decoded.
@@ -63,6 +68,9 @@ def evaluate(folder):
 
     # Load the settings file to check for completion and retrieve prompt IDs.
     settings = json.loads((folder / "settings.json").read_text())
+
+    update_log_file(folder)
+    log.set_context(task="eval")
 
     # Check that the run is marked as complete in the settings file.
     if settings["status"] != "complete":
@@ -114,11 +122,14 @@ def evaluate(folder):
     if not runs_by_pair:
         raise ValueError("No generated outputs found")
 
+    log.info("Loaded %d generator/method pairs", len(runs_by_pair))
+
     # Create the rating sheet once. Later evaluations preserve all entered ratings.
     rating_path = folder / "human_ratings.csv"
     key_path = folder / "private_key.json"
 
-    # If neither the rating sheet nor the private key exists, create them by sampling up to 30 prompts and generating blinded items for human evaluation.
+    # If neither the rating sheet nor the private key exists, 
+    # create them by sampling up to 30 prompts and generating blinded items for human evaluation.
     if not rating_path.exists() and not key_path.exists():
         sampled_prompt_ids = random.Random(42).sample(
             sorted(expected_prompts), min(30, len(expected_prompts))
@@ -136,6 +147,7 @@ def evaluate(folder):
         private_key, rating_rows = {}, []
 
         for i, (generator, method, row) in enumerate(rating_items):
+            
             item = f"R{i:03d}"
 
             private_key[item] = {
@@ -157,6 +169,8 @@ def evaluate(folder):
 
         write_csv(rating_path, rating_rows)
         save_json(key_path, private_key)
+
+        log.info("Created blinded human_ratings.csv (%d items)", len(rating_rows))
 
     # Ratings and their private mapping must be kept together for validation.
     if not rating_path.exists() or not key_path.exists():
@@ -224,6 +238,8 @@ def evaluate(folder):
     summary = []
 
     for (generator, method), runs in sorted(runs_by_pair.items()):
+        log.set_context(task="eval", model=generator, method=method)
+
         row = {
             "generator": generator,
             "method": method,
@@ -260,10 +276,25 @@ def evaluate(folder):
             row[col] = st.mean(ratings_for_metric) if ratings_for_metric else None
             row[col + "_rated_count"] = len(ratings_for_metric)
 
+        # Format the diversity value to three decimal places if it is not None; otherwise, use "n/a".
+        div_str = (
+            f"{row['diversity']:.3f}" if row["diversity"] is not None else "n/a"
+        )
+
+        log.debug(
+            "words=%.1f rep=%.3f div=%s empty=%d",
+            row["words"],
+            row["repetition"],
+            div_str,
+            row["empty_outputs"],
+        )
+
         summary.append(row)
 
+    log.clear_context()
     # The returned rows and CSV contain the same per-method summaries.
     write_csv(folder / "generation_results.csv", summary)
+    log.info("Saved generation_results.csv and human_ratings.csv in %s", folder)
     print(f"Saved generation_results.csv and human_ratings.csv in {folder}")
 
     return summary
@@ -272,4 +303,8 @@ def evaluate(folder):
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--results", default="results/full")
-    evaluate(p.parse_args().results)
+    p.add_argument("--debug", action="store_true")
+    args = p.parse_args()
+
+    setup_logging(debug=args.debug)
+    evaluate(args.results)

@@ -3,6 +3,9 @@
 import itertools
 import re
 import statistics as st
+from logger import get_logger, setup_logging, update_log_file
+
+log = get_logger("pipeline.evaluate")
 
 
 def words(text):

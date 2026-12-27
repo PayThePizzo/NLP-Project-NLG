@@ -1,4 +1,4 @@
-"""Run original-text perplexity and three text-generation baselines."""
+"""Run original-text perplexity scoring and configurable text-generation experiments."""
 
 import argparse
 import gc
@@ -9,6 +9,9 @@ from pathlib import Path
 import time
 from io_utils import file_hash, read_jsonl, save_json, write_csv
 from decoders import decoding_options
+from logger import get_logger, setup_logging, update_log_file
+
+log = get_logger("pipeline.run")
 
 ROOT = Path(__file__).resolve().parent
 
@@ -184,13 +187,13 @@ def load(spec, device, cache):
 
 
 def main():
-    """Run the language-model scoring and text-generation experiment.
+    """Run language-model scoring and text generation for configured models.
 
     Command-line options select the configuration file, output directory,
     compute device, and optional quick-check mode. The function loads the test
-    data and configured models, writes language-model scores and generation
-    records, and marks the result settings complete after successful
-    generation.
+    data and configured language models and generators, writes one perplexity
+    result per language model and generation records per generator, decoding
+    method, and seed, then marks the run complete.
 
     Args:
         None: Arguments are parsed from the process command line.
@@ -232,7 +235,11 @@ def main():
         action="store_true",
         help="Two examples, short outputs: execution check only",
     )
-
+    p.add_argument(
+        "--debug",
+        action="store_true",
+        help="Enable verbose debug logging",
+    )
     # =============================================================================
     # PARSE CLI ARGS
     # =============================================================================
@@ -276,8 +283,19 @@ def main():
     
     # Set the generation budget and warmup iterations based on whether quick-check mode is enabled.
     budget, warmups = (16, 1) if a.quick else (cfg["max_new_tokens"], cfg["warmups"])
+
     # Create the output directory, including any necessary parent directories. If the directory already exists, no error is raised due to exist_ok=True.    
     out.mkdir(parents=True)
+    setup_logging(debug=a.debug, log_dir=out)
+    log.info(
+        "Starting run | device=%s quick=%s budget=%d warmups=%d docs=%d prompts=%d",
+        device,
+        a.quick,
+        budget,
+        warmups,
+        len(documents),
+        len(prompts),
+    )
 
     # Keep settings marked "running" until all scoring and generation steps finish.
     settings = {
@@ -313,6 +331,9 @@ def main():
     
     # For each language model specified in the configuration
     for spec in cfg["language_models"]:
+        log.set_context(task="ppl", model=spec["name"])
+        log.info("Loading model %s", spec["model"])
+
         # Load the tokenizer and model for the specified language model
         tokenizer, model = load(spec, device, ROOT / ".cache")
 
@@ -343,7 +364,10 @@ def main():
             # Pool token losses before exponentiating; do not average document PPLs.
             nll, tokens = nll + loss, tokens + n
             print(f"PPL {spec['name']}: {i+1}/{len(documents)}", flush=True)
-    
+            log.info("%d/%d", i + 1, len(documents))
+
+        ppl = math.exp(nll / tokens)
+        log.info("Done | nll=%.4f ppl=%.4f tokens=%d", nll / tokens, ppl, tokens)
         # Append the results for the current model.
         lm_results.append(
             {
@@ -387,6 +411,9 @@ def main():
         # If not, a KeyError is raised.
         gen_name = spec["name"]
         use_chat = spec.get("chat", True)
+
+        log.set_context(task="gen", model=gen_name)
+        log.info("Loading generator %s (chat=%s)", spec["model"], use_chat)
 
         # Load the tokenizer and model for the specified generator. 
         # The model is loaded from the Hugging Face repository using 
@@ -505,8 +532,10 @@ def main():
                 pad_token_id=tokenizer.eos_token_id,
             )
 
+            log.set_context(task="warmup", model=gen_name, method=method)
             # For each warmup iteration, generate a continuation for the prompts to prime the model and stabilize performance.
             for i in range(warmups):
+                log.debug("Warmup %d/%d", i + 1, warmups)
                 generate(prompts[i % len(prompts)], generation)
 
             # Sampling uses multiple seeds; deterministic methods need only one.
@@ -514,6 +543,10 @@ def main():
 
             # For each seed
             for seed in seeds:
+                log.set_context(
+                    task="gen", model=gen_name, method=method, seed=seed
+                )
+
                 # Set the random seed for reproducibility.
                 set_seed(seed)
 
@@ -534,6 +567,15 @@ def main():
                         f.write(json.dumps(result, ensure_ascii=False) + "\n")
                         f.flush()
 
+                        log.info("%d/%d", i + 1, len(prompts))
+                        log.debug(
+                            "id=%s tokens=%d sec=%.2f hit_limit=%s",
+                            result["id"],
+                            result["tokens"],
+                            result["seconds"],
+                            result["hit_limit"],
+                        )
+
                         print(
                             f"{gen_name} | {method}, seed {seed}: {i+1}/{len(prompts)}",
                             flush=True,
@@ -542,10 +584,12 @@ def main():
         del model, tokenizer
         gc.collect()
 
+    log.clear_context()
     # Mark the settings as complete and save them to the output directory
     settings["status"] = "complete"
     # Save the final settings to a JSON file in the output directory, indicating that the experiment has finished successfully.
     save_json(out / "settings.json", settings)
+    log.info("Finished. Next: python evaluate.py --results %s", out)
     print(f"Finished. Next: python evaluate.py --results {out}")
 
 
