@@ -21,9 +21,9 @@ python evaluate.py --results results/quick
 The quick run is a smoke test, not experimental evidence. For the full
 evaluation, run `python run.py` followed by
 `python evaluate.py --results results/full`. Each run needs a fresh output
-directory. Models are downloaded on first use. Edit `config.json` to select
-models and settings; use `--device mps`, `--device cuda`, or `--device cpu`
-when automatic device selection is unsuitable.
+directory. Models are downloaded on first use. Edit `config/config.json` to
+select models and settings; use `--device mps`, `--device cuda`, or
+`--device cpu` when automatic device selection is unsuitable.
 
 ## What gets compared?
 
@@ -32,12 +32,12 @@ when automatic device selection is unsuitable.
 | Original-text language modeling | 200 OpenWebText documents | DistilGPT-2, GPT-2, Qwen3-0.6B, Gemma 3 1B PT, Llama 3.2 1B | Pooled token loss and perplexity |
 | Creative story generation | 40 Quest writing prompts | SmolLM2, Qwen3-0.6B, Gemma 3 1B IT, Llama 3.2 1B Instruct | Greedy, beam (3 beams), and nucleus (p=0.9); quality, diversity, repetition, length, and time |
 
-The model revisions are pinned in `config.json`. Every configured generator
-receives the same prompts; `chat: true` applies its tokenizer's chat template.
-Set `chat: false` for a base model without a chat template. Development data
-(200 OWT documents and 10 separate story premises) is for tuning; keep it
-separate from evaluation. Sources, revisions, transformations, and hashes:
-`data/source_info.json`.
+The model revisions are pinned in `config/config.json`. Every configured
+generator receives the same prompts; `chat: true` applies its tokenizer's chat
+template. Set `chat: false` for a base model without a chat template.
+Development data (200 OWT documents and 10 separate story premises) is for
+tuning; keep it separate from evaluation. Sources, revisions, transformations,
+and hashes: `data/source_info.json`.
 
 ## How it works
 

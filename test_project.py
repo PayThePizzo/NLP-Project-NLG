@@ -23,7 +23,7 @@ class Checks(unittest.TestCase):
         parser = build_run_parser()
 
         defaults = parser.parse_args([])
-        self.assertEqual(defaults.config, "config.json")
+        self.assertEqual(defaults.config, "config/config.json")
         self.assertIsNone(defaults.output)
         self.assertEqual(defaults.device, "auto")
         self.assertFalse(defaults.quick)

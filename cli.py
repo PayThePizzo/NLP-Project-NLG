@@ -8,7 +8,7 @@ def build_run_parser(description=None):
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument(
         "--config",
-        default="config.json",
+        default="config/config.json",
         help="Path to the JSON configuration file",
     )
     parser.add_argument(
