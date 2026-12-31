@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import unittest
 from run import score_document
 from cli import build_evaluate_parser, build_run_parser
-from decoders import decoding_options
+from decoders import DECODING_METHODS, decoding_options
 from io_utils import  save_json, file_hash
 from metrics import repetition, diversity
 from evaluate import evaluate
@@ -152,10 +152,11 @@ class Checks(unittest.TestCase):
         self.assertAlmostEqual(loss, expected, places=5)
 
     def test_decoders(self):
-        """Check representative decoding options for each generation method.
+        """Check supported generation methods and their core options.
 
-        Verifies nucleus sampling disables top-k truncation, beam decoding
-        uses three beams, and greedy decoding does not sample.
+        Verifies every registered method has a usable generation config shape,
+        and checks representative behavior for deterministic and sampling
+        strategies.
 
         Args:
             None: Uses fixed decoding method names.
@@ -170,9 +171,18 @@ class Checks(unittest.TestCase):
             AssertionError: If a method's options do not match the expected
                 decoding configuration.
         """
+        self.assertEqual(
+            DECODING_METHODS,
+            ("greedy", "beam", "nucleus", "top_k", "typical", "min_p"),
+        )
+        self.assertEqual(decoding_options("top_k")["top_k"], 50)
+        self.assertEqual(decoding_options("typical")["typical_p"], 0.95)
+        self.assertEqual(decoding_options("min_p")["min_p"], 0.1)
         self.assertEqual(decoding_options("nucleus")["top_k"], 0)
         self.assertEqual(decoding_options("beam")["num_beams"], 3)
         self.assertFalse(decoding_options("greedy")["do_sample"])
+        with self.assertRaises(ValueError):
+            decoding_options("contrastive")
 
     def test_repetition(self):
         """Check repeated-trigram scoring on repeated and short text.

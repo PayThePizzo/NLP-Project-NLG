@@ -8,7 +8,7 @@ from pathlib import Path
 import time
 from cli import build_run_parser
 from io_utils import file_hash, read_jsonl, save_json, write_csv
-from decoders import decoding_options
+from decoders import DECODING_METHODS, decoding_options
 from logger import get_logger, setup_logging, update_log_file
 
 log = get_logger("run")
@@ -504,11 +504,12 @@ def main():
             }
 
         # For each decoding method
-        for method in ["greedy", "beam", "nucleus"]:
+        for method in DECODING_METHODS:
+            options = decoding_options(method)
             # Generate a GenerationConfig object with the specified decoding method, 
             # maximum new tokens, and other relevant parameters.
             generation = GenerationConfig(
-                **decoding_options(method),
+                **options,
                 max_new_tokens=budget,
                 use_cache=True,
                 eos_token_id=tokenizer.eos_token_id,
@@ -522,7 +523,7 @@ def main():
                 generate(prompts[i % len(prompts)], generation)
 
             # Sampling uses multiple seeds; deterministic methods need only one.
-            seeds = cfg["seeds"] if method == "nucleus" else [cfg["seeds"][0]]
+            seeds = cfg["seeds"] if options["do_sample"] else [cfg["seeds"][0]]
 
             # For each seed
             for seed in seeds:

@@ -30,7 +30,7 @@ select models and settings; use `--device mps`, `--device cuda`, or
 | Task | Included evaluation data | Baselines | Results |
 |---|---|---|---|
 | Original-text language modeling | 200 OpenWebText documents | DistilGPT-2, GPT-2, Qwen3-0.6B, Gemma 3 1B PT, Llama 3.2 1B | Pooled token loss and perplexity |
-| Creative story generation | 40 Quest writing prompts | SmolLM2, Qwen3-0.6B, Gemma 3 1B IT, Llama 3.2 1B Instruct | Greedy, beam (3 beams), and nucleus (p=0.9); quality, diversity, repetition, length, and time |
+| Creative story generation | 40 Quest writing prompts | SmolLM2, Qwen3-0.6B, Gemma 3 1B IT, Llama 3.2 1B Instruct | Greedy, beam (3 beams), nucleus (p=0.9), top-k, typical, and min-p; quality, diversity, repetition, length, and time |
 
 The model revisions are pinned in `config/config.json`. Every configured
 generator receives the same prompts; `chat: true` applies its tokenizer's chat
@@ -46,7 +46,7 @@ and hashes: `data/source_info.json`.
   Decoding does not affect this score; compare models only with compatible
   tokenizers and scoring protocols. OpenWebText may overlap with pretraining.
 - **Generation:** Same prompts, up to 256 new tokens, batch size 1, KV cache,
-  EOS stopping, and ten warmups. Nucleus uses seeds 42–44; deterministic
+  EOS stopping, and ten warmups. Sampling methods use seeds 42–44; deterministic
   methods use seed 42. Timing includes tokenization, generation, and decoding,
   but excludes model loading and evaluation.
 - **Outputs:** `lm_results.csv` contains one row per language model.
