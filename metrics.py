@@ -57,6 +57,7 @@ def trigrams(text):
         trigram = tuple(tokens[start : start + 3])
         trigrams.append(trigram)
 
+    log.debug("Built %d word trigrams from %d words", len(trigrams), len(tokens))
     return trigrams
 
 
@@ -121,6 +122,7 @@ def diversity(runs):
             list/dictionary structure, or a continuation is not a string.
     """
     if len(runs) < 2:
+        log.debug("Diversity unavailable for runs=%d; need at least two", len(runs))
         return None
 
     # Cache each prompt's trigram set once for every run.
@@ -138,6 +140,7 @@ def diversity(runs):
         trigrams_by_run.append(prompt_trigrams)
 
     distances = []
+    skipped_pairs = 0
     # The first run defines which prompt IDs are compared across runs.
     prompt_ids = trigrams_by_run[0]
 
@@ -149,6 +152,7 @@ def diversity(runs):
 
             # Skip pairs where either run has no trigrams for this prompt.
             if not first_trigrams or not second_trigrams:
+                skipped_pairs += 1
                 continue
 
             # Jaccard distance is one minus the shared fraction of both sets.
@@ -158,6 +162,21 @@ def diversity(runs):
             distances.append(distance)
 
     if not distances:
+        log.debug(
+            "Diversity unavailable prompts=%d runs=%d skipped_pairs=%d",
+            len(prompt_ids),
+            len(runs),
+            skipped_pairs,
+        )
         return None
-    return st.mean(distances)
+    mean_distance = st.mean(distances)
+    log.debug(
+        "Diversity calculated prompts=%d runs=%d distances=%d skipped_pairs=%d mean=%.3f",
+        len(prompt_ids),
+        len(runs),
+        len(distances),
+        skipped_pairs,
+        mean_distance,
+    )
+    return mean_distance
 

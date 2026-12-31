@@ -61,6 +61,13 @@ def score_document(model, ids, device, context=1024, stride=512):
     if not 1 <= stride < context:
         raise ValueError("Require 1 <= stride < context")
 
+    log.debug(
+        "Scoring document tokens=%d context=%d stride=%d expected_targets=%d",
+        len(ids),
+        context,
+        stride,
+        max(0, len(ids) - 1),
+    )
     total_nll, count, previous_end = 0.0, 0, 0
 
     # Use inference mode to avoid gradient computation and reduce memory usage.
@@ -105,6 +112,7 @@ def score_document(model, ids, device, context=1024, stride=512):
     # This assertion checks for any missing or duplicated targets in the scoring process.    
     assert count == max(0, len(ids) - 1), "Missing or duplicated targets"
 
+    log.debug("Scored document targets=%d total_nll=%.4f", count, total_nll)
     return total_nll, count
 
 
@@ -176,9 +184,21 @@ def load(spec, device, cache):
         "revision": spec["revision"], 
         "cache_dir": str(cache)
     }
+    log.debug(
+        "Loading model=%s revision=%s device=%s dtype=float32 cache=%s",
+        spec["model"],
+        spec["revision"],
+        device,
+        cache,
+    )
     # Load the tokenizer and model from the Hugging Face repository, 
     # applying the specified revision and cache directory. 
     tokenizer = AutoTokenizer.from_pretrained(spec["model"], **options)
+    log.debug(
+        "Tokenizer loaded for model=%s vocab_size=%s",
+        spec["model"],
+        getattr(tokenizer, "vocab_size", "unknown"),
+    )
 
     # Load the model, convert it to float32, move it to the specified device, and set it to evaluation mode.
     model = (
@@ -189,6 +209,12 @@ def load(spec, device, cache):
         .eval()
     )
 
+    log.debug(
+        "Model ready model=%s context=%s parameters=%d",
+        spec["model"],
+        getattr(model.config, "max_position_embeddings", "unknown"),
+        sum(parameter.numel() for parameter in model.parameters()),
+    )
     return tokenizer, model
 
 
@@ -281,6 +307,15 @@ def main():
         len(documents),
         len(prompts),
     )
+    log.debug(
+        "Run plan config=%s requested_device=%s language_models=%d generators=%d strategies=%s seeds=%s",
+        ROOT / a.config,
+        a.device,
+        len(cfg["language_models"]),
+        len(cfg.get("generators", [])),
+        DECODING_METHODS,
+        cfg["seeds"],
+    )
 
     # Keep settings marked "running" until all scoring and generation steps finish.
     settings = {
@@ -347,6 +382,13 @@ def main():
             if a.quick:
                 ids = ids[:128]
 
+            log.debug(
+                "Prepared PPL document %d/%d id=%s tokens=%d",
+                i + 1,
+                len(documents),
+                row["id"],
+                len(ids),
+            )
             # The token IDs are then scored using the score_document function, 
             # which computes the negative log-likelihood (NLL) and counts the number of scored tokens.
             loss, n = score_document(model, ids, device)
@@ -417,6 +459,14 @@ def main():
             raise ValueError(
                 f"Set chat=false for generator '{gen_name}' (base LM without a chat template)"
             )
+        log.debug(
+            "Generator ready name=%s chat=%s has_chat_template=%s prompts=%d context=%s",
+            gen_name,
+            use_chat,
+            bool(tokenizer.chat_template),
+            len(prompts),
+            getattr(model.config, "max_position_embeddings", "unknown"),
+        )
 
         @torch.inference_mode()
         def generate(row, generation):
@@ -479,6 +529,12 @@ def main():
             # the total length of the prompt plus the generation budget 
             # does not exceed the model's maximum position embeddings.
             length = inputs.input_ids.shape[1]
+            log.debug(
+                "Tokenized prompt id=%s input_tokens=%d generation_budget=%d",
+                row["id"],
+                length,
+                budget,
+            )
 
             # If it does, a ValueError is raised to prevent silent truncation of the input.
             if length + budget > model.config.max_position_embeddings:
@@ -512,6 +568,12 @@ def main():
         # For each decoding method
         for method in DECODING_METHODS:
             options = decoding_options(method)
+            log.debug(
+                "Preparing strategy=%s options=%s sampling=%s",
+                method,
+                options,
+                options["do_sample"],
+            )
             # Generate a GenerationConfig object with the specified decoding method, 
             # maximum new tokens, and other relevant parameters.
             generation = GenerationConfig(
@@ -530,6 +592,7 @@ def main():
 
             # Sampling uses multiple seeds; deterministic methods need only one.
             seeds = cfg["seeds"] if options["do_sample"] else [cfg["seeds"][0]]
+            log.debug("Strategy seed plan method=%s seeds=%s", method, seeds)
 
             # For each seed
             for seed in seeds:
@@ -575,12 +638,14 @@ def main():
 
         del model, tokenizer
         gc.collect()
+        log.debug("Released generator model resources name=%s", gen_name)
 
     log.clear_context()
     # Mark the settings as complete and save them to the output directory
     settings["status"] = "complete"
     # Save the final settings to a JSON file in the output directory, indicating that the experiment has finished successfully.
     save_json(out / "settings.json", settings)
+    log.debug("Run completed settings_path=%s", out / "settings.json")
     log.info("🏁 Finished. Next: python evaluate.py --results %s", out)
 
 

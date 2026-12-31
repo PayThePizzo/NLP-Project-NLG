@@ -78,6 +78,11 @@ def evaluate(folder):
 
     update_log_file(folder)
     log.set_context(task="eval")
+    log.debug(
+        "Evaluation inputs settings=%s expected_prompt_count=%d",
+        folder / "settings.json",
+        len(settings["prompt_ids"]),
+    )
 
     # Check that the run is marked as complete in the settings file.
     if settings["status"] != "complete":
@@ -153,6 +158,12 @@ def evaluate(folder):
             len(runs),
             len(runs[0]),
         )
+        log.debug(
+            "Pair run detail generator=%s method=%s seeds=%s",
+            generator,
+            method,
+            [run[0]["seed"] for run in runs],
+        )
 
     # Create the rating sheet once. Later evaluations preserve all entered ratings.
     rating_path = folder / "human_ratings.csv"
@@ -176,6 +187,12 @@ def evaluate(folder):
                     rating_items.append((generator, method, row))
 
         random.Random(42).shuffle(rating_items)
+        log.debug(
+            "Prepared blinded rating items prompts=%d pairs=%d items=%d",
+            len(sampled_prompt_ids),
+            len(runs_by_pair),
+            len(rating_items),
+        )
         private_key, rating_rows = {}, []
 
         for i, (generator, method, row) in enumerate(rating_items):
@@ -213,6 +230,7 @@ def evaluate(folder):
 
     # Load the private key to validate existing ratings against the current outputs.
     private_key = json.loads(key_path.read_text())
+    log.debug("Loaded private rating key items=%d", len(private_key))
     # Compare against the same primary run used when the rating sheet was created.
     current_outputs = {}
 
@@ -244,6 +262,7 @@ def evaluate(folder):
             raise ValueError(
                 "Generators, methods, or outputs changed; use a fresh results directory for new ratings"
             )
+    log.debug("Validated private rating key against current outputs")
 
     # Require exactly one rating row for each blinded item.
     with rating_path.open(encoding="utf-8", newline="") as f:
@@ -257,6 +276,7 @@ def evaluate(folder):
         raise ValueError("Rating rows were removed or duplicated")
 
     human_scores = {}
+    blank_ratings = {"relevance_1_to_5": 0, "coherence_1_to_5": 0}
 
     # Blank cells are unrated; only entered integer scores contribute to means.
     # Validate that the response text in the rating sheet matches the stored response in the private key and that any entered ratings are integers from 1 to 5.
@@ -278,6 +298,15 @@ def evaluate(folder):
                 pair = (info["generator"], info["method"])
                 pair_scores = human_scores.setdefault(pair, {})
                 pair_scores.setdefault(col, []).append(value)
+            else:
+                blank_ratings[col] += 1
+
+    log.debug(
+        "Validated rating rows=%d blank_relevance=%d blank_coherence=%d",
+        len(rating_rows),
+        blank_ratings["relevance_1_to_5"],
+        blank_ratings["coherence_1_to_5"],
+    )
 
     for col in ["relevance_1_to_5", "coherence_1_to_5"]:
         rated_count = sum(
@@ -320,6 +349,16 @@ def evaluate(folder):
             not record["continuation"].strip()
             for run in runs
             for record in run
+        )
+        log.debug(
+            "Automatic metrics generator=%s method=%s prompts=%d seeds=%d diversity=%s hit_limit_fraction=%.3f empty=%d",
+            generator,
+            method,
+            row["prompts"],
+            row["seeds"],
+            row["diversity"],
+            row["hit_token_limit_fraction"],
+            row["empty_outputs"],
         )
 
         for col in ["relevance_1_to_5", "coherence_1_to_5"]:

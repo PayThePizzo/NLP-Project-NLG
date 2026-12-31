@@ -30,7 +30,9 @@ python run.py --output results/replicate-01 --device cuda
 python evaluate.py --results results/replicate-01
 ```
 
-`--device` accepts `auto`, `cpu`, `cuda`, or `mps`. `--debug` enables verbose
-logging. The run writes a `pipeline.log` file inside the results directory.
+`--device` accepts `auto`, `cpu`, `cuda`, or `mps`. `--debug` enables detailed
+diagnostics across model loading, data flow, decoding, evaluation, and metric
+calculation; messages include counts and IDs but not prompt or response text.
+The run writes a `pipeline.log` file inside the results directory.
 Generation and rating artifacts are described in [Results and
 Ratings](../concepts/results.md).

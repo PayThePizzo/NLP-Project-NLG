@@ -23,9 +23,9 @@ _CONTEXT_KEYS = ("task", "model", "method", "seed")
 _MODULE_LEVELS: dict[str, int] = {
     "run": logging.DEBUG,
     "evaluate": logging.DEBUG,
-    "io_utils": logging.INFO,
-    "decoders": logging.INFO,
-    "metrics": logging.INFO,
+    "io_utils": logging.DEBUG,
+    "decoders": logging.DEBUG,
+    "metrics": logging.DEBUG,
     # Evita output eccessivo delle librerie esterne quando il root è a DEBUG
     "transformers": logging.WARNING,
     "huggingface_hub": logging.WARNING,

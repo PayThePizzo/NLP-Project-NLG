@@ -153,6 +153,7 @@ def read_jsonl(path):
     """
     file_path = os.fspath(path)
     rows = []
+    logger.debug("Reading JSONL path=%s", file_path)
 
     try:
         with open(file_path, "r", encoding="utf-8") as file:
@@ -196,6 +197,7 @@ def save_json(path, value):
         OSError: If the destination cannot be written.
     """
     file_path = os.fspath(path)
+    logger.debug("Writing JSON path=%s type=%s", file_path, type(value).__name__)
     json_text = json.dumps(value, indent=2, ensure_ascii=False, allow_nan=False) + "\n"
 
     try:
@@ -236,6 +238,12 @@ def write_csv(path, rows):
         OSError: If the destination cannot be written.
     """
     file_path = os.fspath(path)
+    logger.debug(
+        "Writing CSV path=%s rows=%d columns=%s",
+        file_path,
+        len(rows),
+        list(rows[0]) if rows else [],
+    )
 
     try:
         with open(file_path, "w", encoding="utf-8", newline="") as file:
