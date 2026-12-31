@@ -1,11 +1,23 @@
 site_name: "NLP-Project-NLG"
-site_description: "Comparing Text Generation."
+site_description: "A reproducible comparison of language-model scoring and story generation."
 site_author: "Gianmaria Pizzo"
 site_url: "https://github.com/PayThePizzo/NLP-Project-NLG"
 repo_name: "PayThePizzo/NLP-Project-NLG"
 repo_url: "https://github.com/PayThePizzo/NLP-Project-NLG"
 
-watch: [mkdocs.yml, README.md, src, config]
+watch:
+  - mkdocs.yml
+  - README.md
+  - docs
+  - config
+  - data
+  - run.py
+  - evaluate.py
+  - decoders.py
+  - metrics.py
+  - io_utils.py
+  - cli.py
+  - logger.py
 
 validation:
   omitted_files: warn
@@ -20,6 +32,8 @@ nav:
   - Usage: getting_started/usage.md
 - How It Works:
   - Pipeline Overview: concepts/pipeline.md
+  - Data and Protocol: concepts/data.md
+  - Results and Ratings: concepts/results.md
 - API Reference:
   - run pipeline: reference/run.md
   - decoders: reference/decoders.md
@@ -73,7 +87,7 @@ markdown_extensions:
   - pymdownx.tilde
 
 extra_javascript:
-  - javascripts/mathjax.js
+  - javascript/mathjax.js
   - https://unpkg.com/mathjax@3/es5/tex-mml-chtml.js
 
 plugins:

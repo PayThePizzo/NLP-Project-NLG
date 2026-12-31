@@ -1,4 +1,10 @@
-"""Run original-text perplexity scoring and configurable text-generation experiments."""
+"""Run the two-track language-model evaluation experiment.
+
+The pipeline scores original-text documents with pooled causal-language-model
+loss, then generates stories from the same prompt set with every configured
+generator and decoding strategy. It writes run metadata, per-model perplexity,
+and per-generator/strategy/seed JSONL records for the separate evaluator.
+"""
 
 import gc
 import json

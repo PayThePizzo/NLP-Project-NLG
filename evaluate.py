@@ -1,4 +1,9 @@
-"""Summarize generator/decoder results and manage blinded quality ratings."""
+"""Validate, summarize, and collect human ratings for generation runs.
+
+The evaluator checks completed-run metadata and generation records, creates or
+validates a blinded rating sheet and private mapping, then aggregates automatic
+and human metrics into a generator-by-decoding-strategy CSV.
+"""
 
 import csv
 import json

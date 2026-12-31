@@ -1,4 +1,4 @@
-"""Decoding methods for text generation."""
+"""Transformers generation options for supported decoding strategies."""
 
 from logger import get_logger, setup_logging, update_log_file
 
