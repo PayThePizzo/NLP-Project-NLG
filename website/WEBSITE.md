@@ -19,8 +19,8 @@ files, writes `website/data/results.json`, and creates model profile pages in
 language-model set; generator profiles chart time, continuation length,
 repetition, and token-budget hits by decoding strategy. Each generation is
 shown as a prompt/response conversation with its complete record metadata
-available in an expandable details panel. Use `--results PATH` for a different run directory and
-`--output PATH` to choose another JSON destination.
+available in an expandable details panel. Use `--results PATH` for a different
+run directory.
 
 ## View locally
 

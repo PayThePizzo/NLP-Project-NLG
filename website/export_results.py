@@ -44,9 +44,13 @@ def read_lm_results(path: Path) -> list[dict[str, Any]]:
     return rows
 
 
-def read_generations(results_dir: Path) -> list[dict[str, Any]]:
+def read_generations(
+    results_dir: Path, expected_prompt_ids: set[str]
+) -> list[dict[str, Any]]:
     records: list[dict[str, Any]] = []
+    identities: set[tuple[str, str, int]] = set()
     for path in sorted(results_dir.glob("*.jsonl")):
+        file_records: list[dict[str, Any]] = []
         with path.open(encoding="utf-8") as file:
             for line_number, line in enumerate(file, start=1):
                 if not line.strip():
@@ -66,7 +70,28 @@ def read_generations(results_dir: Path) -> list[dict[str, Any]]:
                         f"{', '.join(sorted(missing))}"
                     )
                 record["source_file"] = path.name
-                records.append(record)
+                file_records.append(record)
+        if not file_records:
+            raise ValueError(f"Generation file contains no records: {path}")
+        file_ids = [record["id"] for record in file_records]
+        if len(set(file_ids)) != len(file_ids) or set(file_ids) != expected_prompt_ids:
+            raise ValueError(
+                f"Generation prompt IDs in {path.name} do not match settings.json"
+            )
+        identity = (
+            file_records[0]["generator"],
+            file_records[0]["method"],
+            file_records[0]["seed"],
+        )
+        if any(
+            (record["generator"], record["method"], record["seed"]) != identity
+            for record in file_records
+        ):
+            raise ValueError(f"Generation file mixes run identities: {path.name}")
+        if identity in identities:
+            raise ValueError(f"Duplicate generator/strategy/seed data: {path.name}")
+        identities.add(identity)
+        records.extend(file_records)
     return records
 
 
@@ -117,7 +142,8 @@ MODEL_PAGE = """<!doctype html>
 """
 
 
-def export(results_dir: Path, output_path: Path) -> dict[str, Any]:
+def export(results_dir: Path) -> dict[str, Any]:
+    output_path = DEFAULT_OUTPUT
     settings_path = results_dir / "settings.json"
     lm_path = results_dir / "lm_results.csv"
     for path in (settings_path, lm_path):
@@ -125,35 +151,48 @@ def export(results_dir: Path, output_path: Path) -> dict[str, Any]:
             raise FileNotFoundError(f"Required run artifact not found: {path}")
 
     settings = read_json(settings_path)
+    if settings.get("status") != "complete":
+        raise ValueError(f"Run is not complete: {settings.get('status', 'missing status')}")
     config = settings.get("config", {})
     if not isinstance(config, dict):
         raise ValueError(f"Expected a config object in {settings_path}")
 
     lm_metrics = {row.get("model"): row for row in read_lm_results(lm_path)}
+    configured_language_models = config.get("language_models", [])
+    missing_language_models = {
+        metadata.get("name") for metadata in configured_language_models
+    } - lm_metrics.keys()
+    if missing_language_models:
+        raise ValueError(
+            "Missing language-model metrics: "
+            + ", ".join(sorted(missing_language_models))
+        )
     language_models = []
-    for metadata in config.get("language_models", []):
-        if metadata.get("name") in lm_metrics:
-            language_models.append({
-                **metadata,
-                "kind": "language-model",
-                "page_id": page_id("lm", metadata["name"]),
-                "metrics": lm_metrics[metadata["name"]],
-            })
+    for metadata in configured_language_models:
+        language_models.append({
+            **metadata,
+            "kind": "language-model",
+            "page_id": page_id("lm", metadata["name"]),
+            "metrics": lm_metrics[metadata["name"]],
+        })
 
-    generation_records = read_generations(results_dir)
+    generation_records = read_generations(
+        results_dir, set(settings.get("prompt_ids", []))
+    )
     by_generator: dict[str, list[dict[str, Any]]] = {}
     for record in generation_records:
         by_generator.setdefault(record["generator"], []).append(record)
     generators = []
     for metadata in config.get("generators", []):
         records = by_generator.get(metadata.get("name"), [])
-        if records:
-            generators.append({
-                **metadata,
-                "kind": "generator",
-                "page_id": page_id("gen", metadata["name"]),
-                "records": records,
-            })
+        if not records:
+            raise ValueError(f"No generation records found for {metadata.get('name')}")
+        generators.append({
+            **metadata,
+            "kind": "generator",
+            "page_id": page_id("gen", metadata["name"]),
+            "records": records,
+        })
 
     models = language_models + generators
     payload = {
@@ -194,19 +233,13 @@ def main() -> None:
         default=DEFAULT_RESULTS,
         help="Run output directory containing settings.json, lm_results.csv and JSONL files",
     )
-    parser.add_argument(
-        "--output",
-        type=Path,
-        default=DEFAULT_OUTPUT,
-        help="Destination JSON file (default: website/data/results.json)",
-    )
     args = parser.parse_args()
-    payload = export(args.results, args.output)
+    payload = export(args.results)
     print(
         f"Exported {len(payload['language_models'])} language models, "
         f"{len(payload['generators'])} generators and "
         f"{sum(len(model['records']) for model in payload['generators'])} generations "
-        f"to {args.output}"
+        f"to {DEFAULT_OUTPUT}"
     )
 
 
