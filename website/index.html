@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f6f7f5">
+  <meta name="description" content="Interactive results from a language modeling and story generation experiment.">
+  <title>StoryLab · Model evaluation</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="site.js" defer></script>
+</head>
+<body data-page="home">
+  <header class="site-header">
+    <a class="brand" href="index.html"><span class="brand-mark">S</span> StoryLab <span class="brand-sub">/ evaluation</span></a>
+    <a class="back-link" href="#models">Explore models <span aria-hidden="true">↓</span></a>
+  </header>
+  <main class="home-main">
+    <section class="hero">
+      <div>
+        <p class="eyebrow">MODEL EVALUATION · NATURAL LANGUAGE GENERATION</p>
+        <h1>From next-token<br>prediction to <em>storytelling.</em></h1>
+        <p class="hero-copy">A closer look at how language models score real text—and what they write when given the same creative prompt.</p>
+      </div>
+      <aside class="run-card">
+        <span class="status-dot"></span>
+        <span class="run-label">EXPERIMENT RUN</span>
+        <strong id="run-status">Loading results…</strong>
+        <span id="run-meta" class="muted">Comparing model performance</span>
+      </aside>
+    </section>
+
+    <section class="overview-grid" aria-label="Experiment overview">
+      <article class="overview-card"><span class="stat-index">01</span><strong id="lm-count">—</strong><span>language models</span><small>scored on held-out text</small></article>
+      <article class="overview-card"><span class="stat-index">02</span><strong id="gen-count">—</strong><span>generative models</span><small>same creative prompts</small></article>
+      <article class="overview-card"><span class="stat-index">03</span><strong id="record-count">—</strong><span>generated responses</span><small>individual runs preserved</small></article>
+      <article class="overview-card"><span class="stat-index">04</span><strong id="method-count">—</strong><span>decoding strategies</span><small>greedy, beam & sampling</small></article>
+    </section>
+
+    <section class="results-section">
+      <div class="section-heading">
+        <div><p class="eyebrow">01 / LANGUAGE MODELING</p><h2>How well do they predict?</h2></div>
+        <p>Perplexity on held-out text. Lower is better.</p>
+      </div>
+      <div id="perplexity-chart" class="chart-card" role="img" aria-label="Perplexity comparison chart"></div>
+    </section>
+
+    <section class="results-section">
+      <div class="section-heading">
+        <div><p class="eyebrow">02 / STORY GENERATION</p><h2>Generation at a glance.</h2></div>
+        <p>Average wall-clock time per response, across available runs.</p>
+      </div>
+      <div id="generation-chart" class="chart-card" role="img" aria-label="Average generation time chart"></div>
+    </section>
+
+    <section id="models" class="results-section models-section">
+      <div class="section-heading">
+        <div><p class="eyebrow">03 / MODEL DIRECTORY</p><h2>Explore the models.</h2></div>
+        <p>Open a profile for model metadata, scores or full prompt-and-answer records.</p>
+      </div>
+      <div id="model-list" class="model-grid"></div>
+    </section>
+    <p id="load-error" class="load-error" hidden></p>
+  </main>
+  <footer class="site-footer">A reproducible comparison of text generation and next-token prediction.</footer>
+</body>
+</html>
