@@ -39,6 +39,9 @@ The [MkDocs site](docs/index.md) is the user guide and technical reference:
 - [Configuration](docs/getting_started/configuration.md) explains model and
   experiment settings.
 
+The separate [results website](website/WEBSITE.md) presents run metrics and
+per-model generation records.
+
 ## What gets compared?
 
 | Task | Included evaluation data | Baselines | Results |
